@@ -121,6 +121,29 @@ def test_visible_bbox_contains_view():
     assert lo0 < vlo0 and lo1 > vlo1 and la0 < vla0 and la1 > vla1
 
 
+
+def test_visible_bbox_reaches_the_bowed_middle_of_a_projected_edge():
+    """
+    The box reaches the lon/lat extreme of each frame edge even where it lies between the corners.
+
+    A straight top edge of a Lambert azimuthal equal-area panel of northern France bows
+    north of its corners; the corners alone stopped at 51.08 N while the edge reaches 51.20 N.
+
+    Examples
+    --------
+    >>> test_visible_bbox_reaches_the_bowed_middle_of_a_projected_edge()
+
+    """
+    import cartopy.crs as ccrs
+    from plotea import carto, laea
+    ax = carto.new_axes(plt.figure(), laea(0.1, 49.05), rect=[0, 0, 1, 1])
+    ax.set_extent([-4.8, 5.0, 47.0, 51.1], crs=ccrs.PlateCarree())
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    edge = ccrs.PlateCarree().transform_points(ax.projection, np.linspace(x0, x1, 101), np.full(101, y1))
+    assert visible_bbox(ax).extent[3] >= edge[:, 1].max() - 1e-9 > 51.15
+    plt.close('all')
+
 def test_panel_layout_top_alignment():
     """
     The overview top edge aligns with the top of every panel in the upper zoom row.

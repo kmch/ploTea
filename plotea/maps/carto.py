@@ -58,6 +58,7 @@ import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 import cartopy.io.shapereader as shpreader
 import matplotlib.ticker as mticker
+import numpy as np
 from cartopy.mpl.feature_artist import FeatureArtist
 from cartopy.mpl.geoaxes import GeoAxes
 from cartopy.mpl.gridliner import Gridliner
@@ -500,7 +501,7 @@ def projected_aspect(extent, crs: ccrs.CRS) -> float:
     return float((maxx - minx) / (maxy - miny))
 
 
-def visible_bbox(ax):
+def visible_bbox(ax, samples=201):
     """
     Return the lon/lat ``Bbox`` actually shown in a projected map axes.
 
@@ -521,10 +522,16 @@ def visible_bbox(ax):
     Bbox
         The lon/lat bounding box of the visible rectangle (EPSG:4326).
 
+    samples : int
+        Points per side of the frame that are projected back to lon/lat.
+
     Notes
     -----
-    Computed with ``project_geometry`` (the same densified projection ``set_extent``
-    uses), so the box tightly bounds the true curved footprint.
+    A straight edge of the projected frame bows across the parallels and meridians, so
+    its lon/lat extreme often lies between the corners: the top edge of a Lambert
+    azimuthal equal-area panel of northern France reaches 51.20 N midway along it but
+    51.08 N at its corners. The box therefore bounds ``samples`` points along every side,
+    together with ``project_geometry`` of the frame, and is never smaller than either.
 
     Examples
     --------
@@ -536,4 +543,12 @@ def visible_bbox(ax):
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
     lonmin, latmin, lonmax, latmax = ccrs.PlateCarree().project_geometry(_box(x0, y0, x1, y1), ax.projection).bounds
-    return Bbox([lonmin, latmin, lonmax, latmax], target_crs=4326)
+    step   = np.linspace(0.0, 1.0, samples)
+    xs     = np.concatenate([x0 + (x1 - x0) * step, np.full(samples, x1), x1 - (x1 - x0) * step, np.full(samples, x0)])
+    ys     = np.concatenate([np.full(samples, y0), y0 + (y1 - y0) * step, np.full(samples, y1), y1 - (y1 - y0) * step])
+    points = ccrs.PlateCarree().transform_points(ax.projection, xs, ys)[:, :2]
+    points = points[np.isfinite(points).all(axis=1)]
+    if len(points):
+        lonmin, latmin = min(lonmin, points[:, 0].min()), min(latmin, points[:, 1].min())
+        lonmax, latmax = max(lonmax, points[:, 0].max()), max(latmax, points[:, 1].max())
+    return Bbox([float(lonmin), float(latmin), float(lonmax), float(latmax)], target_crs=4326)
