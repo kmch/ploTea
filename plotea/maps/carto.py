@@ -280,6 +280,7 @@ def _fix_title_position(ax, y=1.02):
     ax.set_title('', y=y)
     return ax
 
+
 def new_axes(fig, crs: ccrs.CRS, spec=None, rect=None):
     """
     Add and return a ``LonLatAxes`` for ``crs`` on ``fig``: a subplot, a GridSpec cell, or an explicit rectangle.
