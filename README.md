@@ -2,18 +2,14 @@
   <img src="docs/_static/plotea_banner.svg" alt="plotea" width="520">
 </h1>
 
-Publication-quality maps, with the choices a map needs made for you: the projection taken
-from your data, a scale bar at the right length, a colorbar that fits the axes, panels that
-stay aligned.
+ploTea makes publication-quality geospatial figures easier.
 
-It wraps `matplotlib` and `cartopy` for drawing and `rasterio`/`rioxarray` for reading, and
-complements cartopy rather than replacing it — cartopy projects axes and draws coastlines,
-plotea composes the figure.
+Under the hood, it depends on `cartopy` to project axes and draw coastlines, as well as`rasterio` & `rioxarray` for I/O, along a suite of staple Python libraries such as (geo)pandas etc.
 
-![A map of Sardinia with a wider view and a closer one beside it](docs/_static/sardinia_panels.png)
+<!-- ![A map of Sardinia with a wider view and a closer one beside it](docs/_static/sardinia_panels.png) -->
 
-One screen of code, on a DEM that ships with the repository. See
-[`notebooks/plotea.ipynb`](notebooks/plotea.ipynb) for that figure and everything else.
+<!-- One screen of code, on a DEM that ships with the repository. See
+[`notebooks/plotea.ipynb`](notebooks/plotea.ipynb) for that figure and everything else. -->
 
 ## Installation
 
@@ -39,7 +35,7 @@ conda-forge's. Without conda, `pip install -e .` in the clone takes the dependen
 
 ## Quick start
 
-Everything below runs as written, on the DEM that ships with the repository.
+Plot the [DEM](datasets/sardinia_elv.tif) shipped with the repository.
 
 ```python
 import plotea
@@ -73,7 +69,7 @@ fig, ax = Gather(gather).plot(clip=99)                            # dims ('recei
 fig, ax = Trace(wavelet).plot()                                   # dim 'time'
 fig, ax = PhaseMap(residual).plot(source=(x, z))                  # dim 'receiver', radians, at the receivers' positions
 ```
-
+<!-- 
 ## How to
 
 ### Overlay water-quality sites on stream-pixel predictions
@@ -178,7 +174,7 @@ change is made in their constants (view elevation, tea level, colours, font) and
 
 The banner draws its wordmark as glyph outlines, so it shows in the chosen font on any
 machine, GitHub included, without the font installed. Its two colours read on a light page
-and a dark one, so one transparent file serves both GitHub themes.
+and a dark one, so one transparent file serves both GitHub themes. -->
 
 ## Citing
 
