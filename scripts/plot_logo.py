@@ -23,6 +23,8 @@ from matplotlib.patches import Ellipse, PathPatch
 from matplotlib.path import Path as MplPath
 
 matplotlib.rcParams['svg.fonttype'] = 'none'
+matplotlib.rcParams['svg.hashsalt'] = 'plotea'  # fixed clip-path ids, so an unchanged drawing writes an unchanged file
+NO_DATE = {'svg': {'Date': None}, 'pdf': {'CreationDate': None}, 'png': {}}  # savefig metadata, likewise
 
 ELEVATION   = 18.0          # camera elevation above the horizon, degrees
 STEP        = 30.0          # meridian spacing, degrees
@@ -215,11 +217,27 @@ def draw_logo(size=4.0):
     draw_plate(ax)
     draw_bowl(ax)
     ax.set_aspect('equal')
-    half_width = max(PLATE_R, 1.0) + 0.05
-    ax.set_xlim(-half_width, half_width)
-    ax.set_ylim(-1 - PLATE_T - PLATE_R * SIN_E - 0.05, SIN_E + 0.05)
+    x_min, x_max, y_min, y_max = logo_bounds()
+    ax.set_xlim(x_min - 0.05, x_max + 0.05)
+    ax.set_ylim(y_min - 0.05, y_max + 0.05)
     ax.axis('off')
     return fig, ax
+
+
+def logo_bounds():
+    """
+    The logo's extent in bowl radii, ``(x_min, x_max, y_min, y_max)``, line widths aside.
+
+    The sides are the wider of bowl and plate, the top is the back of the rim and the bottom
+    is the front of the plate's underside.
+
+    Examples
+    --------
+    >>> x_min, x_max, y_min, y_max = logo_bounds()
+
+    """
+    half_width = max(PLATE_R, 1.0)
+    return -half_width, half_width, -1 - PLATE_T - PLATE_R * SIN_E, SIN_E
 
 
 def main():
@@ -230,7 +248,7 @@ def main():
 
     fig, _ = draw_logo()
     for ext in ['svg', 'pdf', 'png']:
-        fig.savefig(args.out_dir / f'plotea_logo.{ext}', dpi=300, transparent=True, bbox_inches='tight')
+        fig.savefig(args.out_dir / f'plotea_logo.{ext}', dpi=300, transparent=True, bbox_inches='tight', metadata=NO_DATE[ext])
     fig.savefig(args.out_dir / 'plotea_logo_64px.png', dpi=64 / 4.0, transparent=True, bbox_inches='tight')
     plt.close(fig)
 

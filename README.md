@@ -1,4 +1,6 @@
-# 🍃 plotea
+<h1 align="center">
+  <img src="docs/_static/plotea_banner.svg" alt="plotea" width="520">
+</h1>
 
 Publication-quality maps, with the choices a map needs made for you: the projection taken
 from your data, a scale bar at the right length, a colorbar that fits the axes, panels that
@@ -161,6 +163,22 @@ What the choices are for:
   a small box needs a few thousand of them. Read whole into a GeoDataFrame, a file of 26 M
   pixels peaked at 7.7 GB of memory; in batches of a million, keeping only the box, at 0.8 GB
   (5 November 2026).
+
+### Redraw the logo and the banner
+
+The logo is a hemispherical tea bowl that is half a globe, on a saucer that is its map; the
+banner sets it beside the wordmark ploTea. Both are drawn from geometry by two scripts, so a
+change is made in their constants (view elevation, tea level, colours, font) and redrawn:
+
+```bash
+./scripts/plot_logo.py docs/_static                              # plotea_logo.{svg,pdf,png} and a 64 px PNG
+./scripts/plot_banner.py docs/_static                            # plotea_banner.{svg,pdf,png}, the README heading
+./scripts/plot_banner.py docs/_static --font 'URW Gothic' --weight normal   # another weight, or a font file's path
+```
+
+The banner draws its wordmark as glyph outlines, so it shows in the chosen font on any
+machine, GitHub included, without the font installed. Its two colours read on a light page
+and a dark one, so one transparent file serves both GitHub themes.
 
 ## Citing
 
