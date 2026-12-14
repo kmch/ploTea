@@ -2,7 +2,7 @@
   <img src="docs/_static/plotea_banner.svg" alt="plotea" width="520">
 </h1>
 
-ploTea makes publication-quality geospatial figures easier.
+The `ploTea` library makes publication-quality geospatial figures easier.
 
 Under the hood, it depends on `cartopy` to project axes and draw coastlines, as well as`rasterio` & `rioxarray` for I/O, along a suite of staple Python libraries such as (geo)pandas etc.
 
