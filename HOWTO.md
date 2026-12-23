@@ -6,11 +6,10 @@ Recipes for recurring tasks. Run them inside the environment: `pixi shell` in th
 ## Redraw the README's figures
 
 ```bash
-pixi run example                                                 # docs/_static/nile_delta_land_cover.{png,pdf}
+pixi run example                                                 # docs/_static/mount_fuji and nile_delta_land_cover, .png and .pdf
 ```
 
-The land-cover figure is drawn by `examples/plot_nile_delta_land_cover.py`; with the
-WorldCover tiles cached it takes about 10 s.
+The Quick start map is drawn by `examples/plot_quick_start.py` and the land cover by `examples/plot_nile_delta_land_cover.py`; with the data cached, both take about 20 s.
 
 ## Download a box of the Copernicus DEM to a folder
 

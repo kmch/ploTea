@@ -28,7 +28,7 @@ import numpy as np
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 
-from plotea import BASEMAP_STYLE_UNDER_RASTER, BaseMap, Raster, ScaleBar
+from plotea import BASEMAP_STYLE_UNDER_RASTER, Raster
 
 ROI       = 'nile_delta'                   # plotea.ROIS: Cairo to the sea, the Suez Canal on the east edge
 MIN_SHARE = 0.002                          # classes covering less of the box than this stay out of the legend
@@ -41,17 +41,17 @@ RC        = {'font.family': 'sans-serif', 'font.sans-serif': ['Arial', 'Helvetic
              'pdf.fonttype': 42, 'svg.fonttype': 'none'}
 
 
-def legend_handles(raster, bbox, max_px) -> list:
+def legend_handles(raster) -> list:
     """
-    One patch per land-cover class in the box, largest first, in the class's own colour.
+    One patch per land-cover class in the raster's view, largest first, in the class's own colour.
 
     Examples
     --------
-    >>> legend_handles(Raster.from_worldcover('nile_delta'), 'nile_delta', 2000)
+    >>> legend_handles(Raster.from_worldcover('nile_delta'))
 
     """
     scheme = raster.cmap
-    data   = raster.read_window(bbox, max_px).plotea.to_masked()
+    data   = raster.read_window(raster.view).plotea.to_masked()
     values, counts = np.unique(data.compressed(), return_counts=True)
     shares = dict(zip(values.tolist(), counts / counts.sum()))
     present = sorted((v for v in scheme.values if shares.get(v, 0) >= MIN_SHARE), key=lambda v: -shares[v])
@@ -84,13 +84,11 @@ def main():
     args = ap.parse_args()
     plt.rcParams.update(RC)
 
-    cover       = Raster.from_worldcover(ROI, max_px=args.max_px)
-    cover.cmap  = scheme_for(cover)
-    style       = replace(BASEMAP_STYLE_UNDER_RASTER, ocean=WATER, graticule='white', graticule_width=0.5)
-    fig, ax     = BaseMap(**{**cover.basemap_options(ROI), 'style': style}).plot()
-    cover.plot(ax=ax, max_px=args.max_px)                     # reads what the map shows
-    ScaleBar(length_km=50, location='lower right').plot(ax)
-    ax.legend(handles=legend_handles(cover, ROI, args.max_px), title='Land cover', loc='upper left',
+    cover      = Raster.from_worldcover(ROI, max_px=args.max_px)                 # fetched once, then cached
+    cover.cmap = scheme_for(cover)
+    style      = replace(BASEMAP_STYLE_UNDER_RASTER, ocean=WATER, graticule='white', graticule_width=0.5)
+    fig, ax    = cover.plot_map(basemap={'style': style}, cbar=False)            # the map of the region, with a scale bar
+    ax.legend(handles=legend_handles(cover), title='Land cover', loc='upper left',
               bbox_to_anchor=(1.02, 1.0), frameon=False, fontsize=8, title_fontsize=9, handlelength=1.2,
               handleheight=1.2, alignment='left')
 

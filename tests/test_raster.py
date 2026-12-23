@@ -354,3 +354,26 @@ def test_a_per_call_cbar_rect_overrides_the_instance(tmp_path):
     assert inside is not None
     outside = Raster(path).plot(ax=ax, cbar=True, cbar_rect=(0.1, 0.9, 0.3, 0.02))
     assert outside is not None
+
+
+def test_a_raster_remembers_its_view_and_max_px(tmp_path):
+    """
+    A raster made for a box keeps the box and its max_px, so neither is given twice: the map it
+    is drawn on is the box, with a scale bar, and a read with no max_px uses its own.
+
+    Examples
+    --------
+    >>> test_a_raster_remembers_its_view_and_max_px(tmp_path)
+
+    """
+    from rasterio.transform import from_origin
+    from plotea.maps.raster import Raster
+    from plotea.maps.raster_io import RasterFile
+    path   = tmp_path / 'x.tif'
+    RasterFile.write(path, np.ones((300, 400), dtype='float32'), from_origin(10, 3, 0.01, 0.01), 'EPSG:4326', nodata=-1.0)
+    view   = [10.5, 0.5, 13.5, 2.5]
+    raster = Raster(path, view=view, max_px=100)
+    options = raster.basemap_options()
+    assert list(options['bbox'].bounds) == view and options['scalebar'] is True
+    assert max(raster.read_window(view).shape[-2:]) == 100
+    assert list(Raster(path).basemap_options()['bbox'].bounds) == pytest.approx([10.0, 0.0, 14.0, 3.0])

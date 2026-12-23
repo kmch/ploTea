@@ -63,6 +63,13 @@ class Raster:
         outside the map, which is the default because a bar inside covers data. A rect
         inside the axes, e.g. ``(0.04, 0.90, 0.30, 0.02)``, is the corner-bar overview
         style, and is drawn horizontally.
+    view : str or list or Bbox, optional
+        The box the raster is meant to be shown for: the map ``plot_map`` draws when given no
+        box. A raster fetched for a region (``from_worldcover``, ``from_copernicus``) keeps
+        that region here, so the region is named once. The raster's own bounds if None.
+    max_px : int
+        The size of the longer side a read is downsampled to, when ``plot``, ``plot_map`` or
+        ``read_window`` are given none.
 
     Notes
     -----
@@ -77,7 +84,7 @@ class Raster:
 
     """
 
-    def __init__(self, path=None, data=None, cmap='viridis', resampling='average', label='', unit='', scale=None, robust=True, cbar_rect=None):
+    def __init__(self, path=None, data=None, cmap='viridis', resampling='average', label='', unit='', scale=None, robust=True, cbar_rect=None, view=None, max_px: int = 2000):
         self.file       = RasterFile(path) if path is not None else None
         self.path       = self.file.path if self.file is not None else None
         self._data      = data
@@ -100,6 +107,8 @@ class Raster:
                       f'raw x {self.scale:g}')
         self.robust     = robust
         self.cbar_rect  = cbar_rect
+        self.view       = view
+        self.max_px     = max_px
 
     def __repr__(self):
         return f'Raster(path={self.path}, data={"loaded" if self._data is not None else "not loaded"})'
@@ -320,7 +329,7 @@ class Raster:
         Parameters
         ----------
         bbox : str or list or Bbox, optional
-            The view; the raster's own bounds if None.
+            The view; the raster's ``view`` if None, else its own bounds.
 
         Examples
         --------
@@ -328,8 +337,9 @@ class Raster:
         >>> BaseMap(**Raster('dem.tif').basemap_options(bbox='eu'))
 
         """
-        view    = Bbox.from_any(bbox if bbox is not None else list(self.bounds))
-        options = {'bbox': view, 'style': BASEMAP_STYLE_UNDER_RASTER, 'coastline': False}
+        view    = bbox if bbox is not None else self.view
+        view    = Bbox.from_any(view if view is not None else list(self.bounds))
+        options = {'bbox': view, 'style': BASEMAP_STYLE_UNDER_RASTER, 'coastline': False, 'scalebar': True}
         if view.extent is not None:
             # What BaseMap would derive anyway, spelt out so a caller can read the choice.
             options['crs']            = Crs.laea_for(view)
@@ -420,7 +430,7 @@ class Raster:
         >>> Relief(Raster.from_copernicus('k2')).plot(ax)
 
         """
-        return cls(Copernicus(bbox, max_px).fetch().relief_path, label='Elevation', unit='m')
+        return cls(Copernicus(bbox, max_px).fetch().relief_path, label='Elevation', unit='m', view=bbox, max_px=max_px)
 
     @classmethod
     def from_worldcover(cls, bbox, max_px: int = 2000) -> 'Raster':
@@ -433,12 +443,12 @@ class Raster:
 
         Examples
         --------
-        >>> fig, ax = Raster.from_worldcover('nile_delta').plot_map('nile_delta')
+        >>> fig, ax = Raster.from_worldcover('nile_delta').plot_map()
 
         """
         from plotea.maps.basemap import BaseMap        # basemap.py imports this module
 
-        return cls(WorldCover(BaseMap.fetch_box_for(bbox), max_px).fetch().path, cmap=DiscreteCmap.esa_worldcover(), resampling='mode', label='Land cover')
+        return cls(WorldCover(BaseMap.fetch_box_for(bbox), max_px).fetch().path, cmap=DiscreteCmap.esa_worldcover(), resampling='mode', label='Land cover', view=bbox, max_px=max_px)
 
     def mask_to_streams(self, stream_raster) -> "Raster":
         """
@@ -463,7 +473,7 @@ class Raster:
         masked_data = self.data.where(stream_mask)
         return Raster(data=masked_data)
 
-    def plot(self, ax=None, bbox=None, max_px=2000, every=None, hillshade=False, blend_mode=None, cmap=None, vmin=None, vmax=None, resampling=None, vert_exag=2.5, basemap=False, cbar=False, cbar_rect=None, label=None, **kwargs):
+    def plot(self, ax=None, bbox=None, max_px=None, every=None, hillshade=False, blend_mode=None, cmap=None, vmin=None, vmax=None, resampling=None, vert_exag=2.5, basemap=False, cbar=False, cbar_rect=None, label=None, **kwargs):
         """
         Draw the raster on an axes: its values, or shaded relief made from them.
 
@@ -478,8 +488,8 @@ class Raster:
         bbox : str or list or Bbox, optional
             Window to read and draw; the whole raster if None -- which for a continental
             VRT means reading every pixel, so pass one.
-        max_px : int
-            Decimation target for the read.
+        max_px : int, optional
+            Decimation target for the read; ``self.max_px`` if None.
         blend_mode : str, optional
             With ``hillshade``, blend the colours with the relief instead of drawing relief
             alone: ``'hsv'``, ``'overlay'`` or ``'soft'``. Setting it implies shading, so
@@ -597,7 +607,7 @@ class Raster:
             self.attach_cbar(image, image.axes, label=label, scheme=scheme, rect=cbar_rect)
         return image
 
-    def plot_map(self, bbox=None, cmap=None, max_px=2000, hillshade=False, vmin=None, vmax=None, resampling=None, label=None, title=None, figsize=(8, 8), basemap=None):
+    def plot_map(self, bbox=None, cmap=None, max_px=None, hillshade=False, vmin=None, vmax=None, resampling=None, label=None, title=None, figsize=None, basemap=None, cbar=True):
         """
         Plot the raster over ``bbox`` with a colorbar, and return ``(fig, ax)``.
 
@@ -608,18 +618,21 @@ class Raster:
         Parameters
         ----------
         bbox : str or list or Bbox, optional
-            View extent; the raster's own bounds if None.
+            View extent; the raster's ``view`` if None, else its own bounds.
         cmap : str or Colormap or DiscreteCmap, optional
             Override ``self.cmap`` for a one-off.
-        max_px : int
-            Decimation target for the read.
+        max_px : int, optional
+            Decimation target for the read; ``self.max_px`` if None.
         vmin, vmax : float, optional
             Colour limits for a continuous cmap (ignored for a ``DiscreteCmap``).
         label, title : str, optional
-        figsize : tuple
+        figsize : tuple, optional
+            Figure size in inches; shaped to the map if None (``BaseMap.figsize_for_view``).
         basemap : bool or dict or BaseMap, optional
-            The map under the raster; built from :meth:`basemap_options` if None. See
-            :meth:`BaseMap.from_any`.
+            The map under the raster, with a scale bar; built from :meth:`basemap_options`
+            if None. See :meth:`BaseMap.from_any`.
+        cbar : bool
+            Attach the colour bar; False to draw a legend of your own instead.
 
         Returns
         -------
@@ -628,6 +641,7 @@ class Raster:
         Examples
         --------
         >>> Raster('/data/merit_elv.vrt', cmap='terrain').plot_map()
+        >>> fig, ax = Raster.from_worldcover('nile_delta', max_px=3000).plot_map()   # the region named once
 
         """
         from plotea.maps.basemap import BaseMap        # basemap.py imports this module
@@ -641,12 +655,13 @@ class Raster:
         # bbox=None: read what the axes show, which is a little more than the box (see plot).
         im = self.plot(ax=ax, bbox=None, max_px=max_px, hillshade=hillshade, cmap=cmap,
                        vmin=vmin, vmax=vmax, resampling=resampling, zorder=0.5)
-        self.attach_cbar(im, ax, label=label, scheme=scheme)
+        if cbar:
+            self.attach_cbar(im, ax, label=label, scheme=scheme)
         if title is not None:
             ax.set_title(title)
         return fig, ax
 
-    def read_window(self, bbox=None, max_px: int = 2000, every: int = None, resampling=None):
+    def read_window(self, bbox=None, max_px: int = None, every: int = None, resampling=None):
         """
         Read one decimated window, in physical units: see :meth:`RasterFile.read_window`.
 
@@ -662,8 +677,9 @@ class Raster:
             The whole raster if None. A region, not an extent: ``window.plotea.bbox``
             hands one read's footprint to another, where ``window.plotea.extent`` would be
             the same four numbers in matplotlib's order.
-        max_px : int
-            Target size of the longer output side. Ignored when ``every`` is given.
+        max_px : int, optional
+            Target size of the longer output side; ``self.max_px`` if None. Ignored when
+            ``every`` is given.
         every : int, optional
             Read one pixel in every ``every``, in both directions: ``every=10`` of a
             2000 x 3000 window gives 200 x 300. Use it when the stride is what you mean --
@@ -702,6 +718,7 @@ class Raster:
         """
         if resampling is None:
             resampling = 'nearest' if every is not None else self.resampling
+        max_px = max_px if max_px is not None else self.max_px
         return self._file_or_raise('read_window').read_window(bbox, max_px=max_px, every=every, resampling=resampling, scale=self.scale)
 
     def reproject(self, dst_crs: int, out_file=None) -> 'Raster':

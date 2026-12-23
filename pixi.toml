@@ -35,4 +35,4 @@ plotea       = {path = '.', editable = true}
 check        = {cmd = 'python -c "import plotea; print(plotea.__file__)"', description = 'check the install: the path printed is in this clone'}
 test         = {cmd = 'pytest -q', description = 'the offline tests'}
 test-network = {cmd = 'pytest -q -m network', description = 'the smoke tests against the live data sources'}
-example      = {cmd = 'python examples/plot_nile_delta_land_cover.py --out-dir docs/_static', description = "redraw the README's land-cover figure, docs/_static/nile_delta_land_cover.{png,pdf}"}
+example      = {cmd = 'python examples/plot_quick_start.py --out-dir docs/_static && python examples/plot_nile_delta_land_cover.py --out-dir docs/_static', description = "redraw the README's figures: docs/_static/mount_fuji and nile_delta_land_cover, .png and .pdf"}

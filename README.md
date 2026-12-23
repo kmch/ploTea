@@ -18,9 +18,13 @@ Then draw a map:
 ```python
 import plotea
 
-fig, ax = plotea.BaseMap('nile_delta', relief=True).plot()   # a named region: sorted(plotea.ROIS)
-fig, ax = plotea.BaseMap([30.9, 30.75, 31.5, 31.25]).plot()  # any box: lon0, lat0, lon1, lat1
+fig, ax = plotea.BaseMap('mount_fuji', relief=True).plot()   # a named region: sorted(plotea.ROIS)
+# fig, ax = plotea.BaseMap([30.9, 30.75, 31.5, 31.25]).plot()  # any box: lon0, lat0, lon1, lat1
 ```
+
+![Mount Fuji drawn by the first line: shaded relief, rivers, lakes, the sea and a scale bar](docs/_static/mount_fuji.png)
+
+You can reproduce this plot by running: `examples/plot_quick_start.py](examples/plot_quick_start.py)`.
 
 Run Python in the environment with `pixi run python script.py`, `pixi shell` or `pixi run jupyter lab`. For **conda**, **pip** and troubleshooting, see [Installation](#installation).
 
@@ -36,14 +40,14 @@ Run Python in the environment with `pixi run python script.py`, `pixi shell` or 
 
 ![ESA WorldCover land cover of the Nile delta on a ploTea basemap](docs/_static/nile_delta_land_cover.png)
 
-ESA WorldCover 10 m 2021 (Zanaga et al., 2022) for the `'nile_delta'` box, downsampled to 3000 px across by the most common class, on a basemap in the sea's colour. Drawn by [`examples/plot_nile_delta_land_cover.py`](examples/plot_nile_delta_land_cover.py) (`pixi run example`); its core, without the legend and the recoloured water, is:
+ESA WorldCover 10 m 2021 (Zanaga et al., 2022) for the `'nile_delta'` box, downsampled to 3000 px across by the most common class, on a basemap in the sea's colour. Drawn by [`examples/plot_nile_delta_land_cover.py`](examples/plot_nile_delta_land_cover.py) (`pixi run example`); its core is:
 
 ```python
-cover   = plotea.Raster.from_worldcover('nile_delta', max_px=3000)     # fetched once, then cached
-fig, ax = plotea.BaseMap(**cover.basemap_options('nile_delta')).plot()  # the map the raster goes on
-cover.plot(ax=ax, max_px=3000)                                          # reads only what the map shows
-plotea.ScaleBar(length_km=50, location='lower right').plot(ax)
+cover   = plotea.Raster.from_worldcover('nile_delta', max_px=3000)  # fetched once, then cached
+fig, ax = cover.plot_map()                                          # on a map of the region, with a scale bar
 ```
+
+`plot_map` adds a colour bar of all the classes; the script draws a legend of the classes in view instead (`cbar=False`), and gives the water the sea's colour.
 
 ### More
 
@@ -64,7 +68,7 @@ cd plotea
 
 ### With pixi
 
-[Install **pixi](https://pixi.sh/latest/installation/)** (one command, no administrator rights), then, in the clone:
+Install **[pixi](https://pixi.sh/latest/installation/)** (one command, no administrator rights), then, in the clone:
 
 ```bash
 pixi install                                                 # the default environment, from pixi.lock
