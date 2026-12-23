@@ -1,0 +1,38 @@
+# The default way to install plotea: `pixi install` in this clone, then `pixi run ...` or `pixi shell`.
+# The same environment as environment.yml: conda-forge for the compiled geospatial stack
+# (GDAL, PROJ, GEOS), PyPI only for what conda-forge lacks, and plotea itself editable.
+[workspace]
+name      = 'plotea'
+channels  = ['conda-forge']
+platforms = ['linux-64', 'osx-arm64', 'osx-64', 'win-64']
+
+[dependencies]
+python          = '3.13.*'
+matplotlib-base = '>=3.9,<4'        # not matplotlib, which pulls in the Qt toolkit for nothing
+numpy           = '*'
+pandas          = '*'
+platformdirs    = '*'               # where downloaded relief, rivers and land cover are cached
+cartopy         = '>=0.23'
+geopandas       = '>=1.0'
+pyogrio         = '*'
+rasterio        = '*'
+rioxarray       = '*'
+shapely         = '*'
+xarray          = '*'
+pyarrow         = '*'
+healpix-geo     = '*'               # the HEALPix layer (the dggs extra)
+# Notebooks and tests.
+ipykernel  = '*'
+jupyterlab = '*'
+pytest     = '*'
+pytest-cov = '*'
+
+[pypi-dependencies]
+healpix-plot = '>=2026.7'           # not on conda-forge
+plotea       = {path = '.', editable = true}
+
+[tasks]
+check        = {cmd = 'python -c "import plotea; print(plotea.__file__)"', description = 'check the install: the path printed is in this clone'}
+test         = {cmd = 'pytest -q', description = 'the offline tests'}
+test-network = {cmd = 'pytest -q -m network', description = 'the smoke tests against the live data sources'}
+example      = {cmd = 'python examples/plot_nile_delta_land_cover.py --out-dir docs/_static', description = "redraw the README's land-cover figure, docs/_static/nile_delta_land_cover.{png,pdf}"}

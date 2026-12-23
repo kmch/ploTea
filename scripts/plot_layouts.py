@@ -12,7 +12,6 @@ Usage
 """
 import argparse
 from pathlib import Path
-
 from plotea.maps.layout import ZOOMS, LayoutPreview
 
 

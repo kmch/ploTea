@@ -65,7 +65,7 @@ def test_width_by_scales_line_widths():
 
 def test_plain_plot_uses_uniform_width():
     """
-    Without ``width_by`` the streams draw at a single line width.
+    An explicit ``linewidth`` draws every stream at that width, overriding ``width_by``.
 
     Examples
     --------

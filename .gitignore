@@ -139,3 +139,6 @@ examples/*.png
 # Claude's notes and settings: never tracked
 CLAUDE.md
 .claude/
+
+# pixi: the environment it installs (pixi.lock is tracked)
+.pixi/

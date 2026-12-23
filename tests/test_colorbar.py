@@ -9,7 +9,7 @@ import pytest
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from plotea.maps.colorbar import Colorbar
+from plotea.generic.cbar import Colorbar
 
 
 @pytest.fixture(autouse=True)

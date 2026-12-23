@@ -11,11 +11,11 @@ centres is then both faster and honest -- so this module is for the coarse end, 
 levels 3 to 10.
 
 """
+from matplotlib.collections import PolyCollection
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.collections import PolyCollection
-
 from plotea.log import get_logger
+from plotea.maps.basemap import BaseMap
 
 __all__ = ['HealpixCells']
 
@@ -138,29 +138,6 @@ class HealpixCells:
         covering  = max(solid / per_cell, 1.0)
         return float(self.cell_ids.size / covering)
 
-    def plot_points(self, ax=None, cmap=None, vmin=None, vmax=None, size=1, **kwargs):
-        """
-        Scatter the cell centres -- the only honest picture of data too sparse to raster or outline.
-
-        A bijective re-indexing puts each source pixel in its own cell at a very fine
-        level, so the cells neither tile anything (nothing to raster) nor have a drawable
-        size (nothing to outline). Their centres, though, are exactly the original sample
-        positions.
-
-        Examples
-        --------
-        >>> HealpixCells(cell_ids, level=29, values=v).plot_points(ax=ax)
-
-        """
-        import healpix_geo.nested
-
-        lon, lat = healpix_geo.nested.healpix_to_lonlat(self.cell_ids, self.level, ellipsoid=self.ellipsoid)
-        lon      = ((np.asarray(lon) + 180.0) % 360.0) - 180.0
-        if ax is None:
-            ax = plt.gca()
-        return ax.scatter(lon, lat, c=self.values, s=size, cmap=cmap or self.cmap,
-                          vmin=vmin, vmax=vmax, **kwargs)
-
     @classmethod
     def from_lonlat(cls, lon, lat, level, ellipsoid='WGS84', **kwargs):
         """
@@ -231,6 +208,53 @@ class HealpixCells:
             collection.set_clim(vmin, vmax)
         ax.add_collection(collection)
         return collection
+
+    def plot_map(self, bbox=None, ax=None, fig=None, figsize=(8, 8), cmap=None, vmin=None, vmax=None, title=None, cbar=True, basemap=None, **kwargs):
+        """
+        Draw the cells over a basemap with a colorbar, and return ``(fig, ax)``.
+
+        The view defaults to the cells' own extent, padded, so they fill the frame.
+
+        Parameters
+        ----------
+        basemap : bool or dict or BaseMap, optional
+            The map under the data. A dict overrides single options of the default one, e.g. ``{'graticule_step': 5}``.
+
+        Examples
+        --------
+        >>> fig, ax = HealpixCells.from_lonlat(lon, lat, level=7).plot_map()
+        >>> fig, ax = HealpixCells(ids, 7).plot_map(basemap={'graticule_step': 5})
+
+        """
+        if bbox is None:
+            lon_min, lon_max, lat_min, lat_max = self.extent
+            pad  = 0.05 * max(lon_max - lon_min, lat_max - lat_min)
+            bbox = [lon_min - pad, lat_min - pad, lon_max + pad, lat_max + pad]
+
+        return BaseMap.from_any(basemap, bbox=bbox).plot_data(self, label=self.label, title=title, cbar=cbar and self.values is not None, ax=ax, fig=fig, figsize=figsize, cmap=cmap, vmin=vmin, vmax=vmax, **kwargs)
+
+    def plot_points(self, ax=None, cmap=None, vmin=None, vmax=None, size=1, **kwargs):
+        """
+        Scatter the cell centres -- the only honest picture of data too sparse to raster or outline.
+
+        A bijective re-indexing puts each source pixel in its own cell at a very fine
+        level, so the cells neither tile anything (nothing to raster) nor have a drawable
+        size (nothing to outline). Their centres, though, are exactly the original sample
+        positions.
+
+        Examples
+        --------
+        >>> HealpixCells(cell_ids, level=29, values=v).plot_points(ax=ax)
+
+        """
+        import healpix_geo.nested
+
+        lon, lat = healpix_geo.nested.healpix_to_lonlat(self.cell_ids, self.level, ellipsoid=self.ellipsoid)
+        lon      = ((np.asarray(lon) + 180.0) % 360.0) - 180.0
+        if ax is None:
+            ax = plt.gca()
+        return ax.scatter(lon, lat, c=self.values, s=size, cmap=cmap or self.cmap,
+                          vmin=vmin, vmax=vmax, **kwargs)
 
     def plot_raster(self, ax=None, fig=None, figsize=(8, 8), cmap=None, vmin=None, vmax=None, title=None, cbar=True, shape=1024, interpolation='nearest', agg='mean', projection=None, view=None, **kwargs):
         """
@@ -310,37 +334,3 @@ class HealpixCells:
             vmax           = vmax,
             **kwargs,
         )
-
-    def plot_map(self, bbox=None, ax=None, fig=None, figsize=(8, 8), cmap=None, vmin=None, vmax=None, title=None, cbar=True, basemap=None, **kwargs):
-        """
-        Draw the cells over a basemap with a colorbar, and return ``(fig, ax)``.
-
-        The view defaults to the cells' own extent, padded, so they fill the frame.
-
-        Parameters
-        ----------
-        basemap : bool or dict or BaseMap, optional
-            The map under the data. A dict overrides single options of the default one, e.g. ``{'graticule_step': 5}``.
-
-        Examples
-        --------
-        >>> fig, ax = HealpixCells.from_lonlat(lon, lat, level=7).plot_map()
-        >>> fig, ax = HealpixCells(ids, 7).plot_map(basemap={'graticule_step': 5})
-
-        """
-        from plotea.maps.base import BaseMap
-
-        if bbox is None:
-            lon_min, lon_max, lat_min, lat_max = self.extent
-            pad  = 0.05 * max(lon_max - lon_min, lat_max - lat_min)
-            bbox = [lon_min - pad, lat_min - pad, lon_max + pad, lat_max + pad]
-
-        fig, ax    = BaseMap.from_any(basemap, bbox=bbox).plot(ax=ax, fig=fig, figsize=figsize)
-        collection = self.plot(ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, **kwargs)
-        if cbar and self.values is not None:
-            from plotea.maps.colorbar import Colorbar
-
-            Colorbar.attach(collection, ax, label=self.label)
-        if title is not None:
-            ax.set_title(title, fontsize=9)
-        return fig, ax

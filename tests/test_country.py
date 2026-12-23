@@ -13,8 +13,8 @@ import pytest
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from plotea.maps.base import BaseMap
-from plotea.maps.registry import ROIS
+from plotea.maps.basemap import BaseMap
+from plotea.maps.rois import ROIS
 from plotea.maps.vector import Country
 
 

@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 healpix_geo = pytest.importorskip('healpix_geo.nested',
                                   reason="needs the dggs extra: pip install -e '.[dggs]'")
 
-from plotea.maps.dggs.healpix import HealpixCells
+from plotea.dggs.healpix import HealpixCells
 
 LEVEL = 9
 

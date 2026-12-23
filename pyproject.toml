@@ -17,6 +17,8 @@ dependencies = [
     "matplotlib>=3.9,<4",
     "numpy",
     "pandas",
+    "platformdirs",
+    "pyogrio",
     "cartopy>=0.23",
     "geopandas>=1.0",
     "xarray",
@@ -32,10 +34,6 @@ dependencies = [
 # version this is tested against.
 dggs = ["healpix-geo", "healpix-plot>=2026.7"]
 dev = ["pytest", "pytest-cov"]
-# ipykernel and the dggs extra because the docs execute notebooks/plotea.ipynb, and one of
-# its sections draws the HEALPix grid.
-docs = ["sphinx", "myst-parser", "pydata-sphinx-theme", "sphinx-design", "myst-nb",
-        "ipykernel", "plotea[dggs]"]
 
 [project.urls]
 Homepage = "https://github.com/kmch/ploTea"
@@ -43,5 +41,11 @@ Homepage = "https://github.com/kmch/ploTea"
 [tool.setuptools.packages.find]
 include = ["plotea*"]
 
+# The example data behind plotea.example_datasets (6.7 MB): seven regions' relief, water mask and lakes.
+[tool.setuptools.package-data]
+plotea = ["data/*.tif", "data/*.gpkg", "data/SOURCES.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts   = "-m 'not network'"
+markers   = ["network: reads from the internet; skipped unless run with -m network"]

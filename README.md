@@ -2,183 +2,162 @@
   <img src="docs/_static/plotea_banner.svg" alt="plotea" width="520">
 </h1>
 
-The `ploTea` library makes publication-quality geospatial figures preparation easier.
+Maps carry much of the evidence in the Earth and environmental sciences, from the catchments
+of a hydrological study to the land a city has spread over. Drawing one fit for a journal
+still takes more work than it should: the projection has to suit the region, elevation and
+rivers have to be found, downloaded and cut to it, rasters too large to draw have to be
+downsampled without inventing values, and every layer has to sit in the right order and
+style. plotea is a Python package that draws such a map of any region in one line. Given a
+named region or a longitude–latitude box, it centres an equal-area projection on the box,
+fetches the Copernicus digital elevation model (European Space Agency, 2022) and HydroRIVERS
+(Lehner & Grill, 2013) for it and caches them, downsamples only what is too large to draw,
+with a warning saying how much was lost, and returns a matplotlib figure (Hunter, 2007), drawn
+through cartopy (Elson et al., 2026), on which rasters, lines and points of one's own go on in
+plain longitude and latitude. The figures of a paper then share one look, and each can be
+redrawn from its script.
 
-Under the hood, it depends on `cartopy` to project axes and draw coastlines, as well as`rasterio` & `rioxarray` for I/O, along witha suite of staple Python libraries such as (geo)pandas etc.
+## Quick start
 
-<!-- ![A map of Sardinia with a wider view and a closer one beside it](docs/_static/sardinia_panels.png) -->
+Install with [pixi](https://pixi.sh), which builds the environment from `pixi.lock`, with
+plotea in it editable:
 
-<!-- One screen of code, on a DEM that ships with the repository. See
-[`notebooks/plotea.ipynb`](notebooks/plotea.ipynb) for that figure and everything else. -->
+```bash
+git clone https://github.com/kmch/plotea.git
+cd plotea
+pixi install
+pixi run check                                                    # prints a path inside this clone
+```
+
+Then draw a map:
+
+```python
+import plotea
+
+fig, ax = plotea.BaseMap('nile_delta', relief=True).plot()        # a named region: sorted(plotea.ROIS)
+fig, ax = plotea.BaseMap([30.9, 30.75, 31.5, 31.25]).plot()       # any box: lon0, lat0, lon1, lat1
+```
+
+Run Python in the environment with `pixi run python script.py`, `pixi shell` or
+`pixi run jupyter lab`. For conda, pip and troubleshooting, see [Installation](#installation).
 
 ## Installation
 
+### With pixi
+
+[Install pixi](https://pixi.sh/latest/installation/) (one command, no administrator rights),
+then, in the clone:
+
 ```bash
-git clone https://github.com/kmch/plotea.git                   # clone this repo
-cd plotea                                                       # navigate to the repo directory
-conda env create -f environment.yml                             # create a `plotea` conda environment; it installs plotea itself too, editable
-conda activate plotea                                           # activate the environment
-python -c "import plotea; print(plotea.__file__)"               # check the installation: the path printed is in this clone
+pixi install                                                      # the default environment, from pixi.lock
+pixi run check                                                    # plotea imports from this clone
+pixi run test                                                     # the offline tests
 ```
 
-To add plotea to another environment that already has its dependencies:
+`pixi.lock` pins the versions for Linux, macOS (Intel and Apple silicon) and Windows; it is
+tested on Linux. The
+environment holds plotea and its dependencies from conda-forge, with the HEALPix layer,
+Jupyter and pytest. The tasks are `check`, `test`, `test-network` and `example`; `pixi task
+list` describes them.
+
+### With conda
 
 ```bash
-pip install --no-deps git+https://github.com/kmch/plotea.git   # the latest commit, not editable
-pip install --no-deps -e path/to/plotea                        # or from a clone, editable
+conda env create -f environment.yml                               # a `plotea` environment, plotea in it editable
+conda activate plotea
+python -c "import plotea; print(plotea.__file__)"                 # the path printed is in this clone
+```
+
+### Into an existing environment
+
+```bash
+pip install --no-deps git+https://github.com/kmch/plotea.git      # the latest commit, not editable
+pip install --no-deps -e path/to/plotea                           # or from a clone, editable
 ```
 
 `--no-deps` keeps pip from installing its own builds of GDAL, PROJ and GEOS over
 conda-forge's. Without conda, `pip install -e .` in the clone takes the dependencies from
-`pyproject.toml`. The extras are `.[dggs]` for the HEALPix layer, `.[dev]` for the tests and
-`.[docs]` to build the documentation; `environment.yml` has all three.
+`pyproject.toml`. The extras are `.[dggs]` for the HEALPix layer and `.[dev]` for the tests.
 
-## Quick start
+### Troubleshooting
 
-Plot the [DEM](datasets/sardinia_elv.tif) shipped with the repository.
+- **`import plotea` fails in GDAL, PROJ or GEOS**, with a version mismatch or a missing
+  symbol: pip has installed its own builds of them beside conda-forge's. Install into a fresh
+  pixi or conda environment, or pass `--no-deps` to pip.
+- **The first map of a region is slow, or fails offline.** The first call for a box downloads
+  its relief and rivers, and later calls read them from the cache (`~/.cache/plotea`, or
+  `$PLOTEA_CACHE_DIR`). Offline, draw a shipped example: `plotea.Example('uluru').basemap(streams=False).plot()`.
+- **A warning says a box was downsampled.** A box more than 2000 px across is downsampled to
+  2000 px, and the warning says by how much and how to keep every pixel
+  (`plotea.Copernicus(box, max_px=N)`).
+- **The text is not in Arial.** Arial is not installed, and matplotlib falls back to another
+  sans-serif font.
 
-```python
-import plotea
-from plotea import BaseMap, Raster, land_terrain, scalebar
+## Examples
 
-fig, ax = BaseMap().plot()                         # the world, country outlines, Equal Earth
+### What one line does
 
-dem = Raster(plotea.PATH.datasets / 'sardinia_elv.tif', label='Elevation', unit='m')
+<p align="center">
+  <img src="docs/_static/basemap_workflow_flowchart.png" alt="The steps BaseMap(roi).plot() takes, with and without relief=True" width="620">
+</p>
 
-fig, ax = BaseMap(**dem.basemap_options()).plot()  # view and projection from the raster
-dem.plot(ax=ax, cmap=land_terrain(), blend_mode='hsv', cbar=True)
-scalebar(ax, length_km=50)
+`BaseMap(roi).plot()` centres the projection on the region and draws land and sea from
+Natural Earth (Natural Earth, n.d.). With `relief=True` it fetches the Copernicus relief and
+water mask and the HydroRIVERS rivers for the box plus a 3% margin, downsamples what is more
+than 2000 px across, caches them, then shades the relief, reprojects it onto the map and draws
+the rivers cut at the coast and at lakes. Data are grey boxes and steps white; dashed
+connectors are taken only with `relief=True`.
 
-dem.info                                 # what the file is; .details adds the value range
-window = dem.read_window(max_px=2000)    # or every=10, a stride; a DataArray with its own footprint
-window.plotea.extent                     # cell edges, ready for imshow
-```
+### Land cover of the Nile delta
 
-### Seismic plots
+<p align="center">
+  <img src="docs/_static/nile_delta_land_cover.png" alt="ESA WorldCover land cover of the Nile delta on a plotea basemap" width="720">
+</p>
 
-`plotea.seismic` draws what is not a map: a field over x and depth (`Section`), traces over
-time as an image (`Gather`) and a single trace (`Trace`), each from an xarray DataArray, with
-depth and time running down the page. fwipy uses it for its models, snapshots and gathers.
-
-```python
-from plotea.seismic import Gather, PhaseMap, Section, Trace
-
-fig, ax = Section(model.vp).plot(label='P-wave velocity (m/s)')   # dims ('z', 'x'), in metres
-fig, ax = Section(snapshot).plot(symmetric=True)                  # RdBu_r, white at zero
-fig, ax = Gather(gather).plot(clip=99)                            # dims ('receiver', 'time'), seconds
-fig, ax = Trace(wavelet).plot()                                   # dim 'time'
-fig, ax = PhaseMap(residual).plot(source=(x, z))                  # dim 'receiver', radians, at the receivers' positions
-```
-<!-- 
-## How to
-
-### Overlay water-quality sites on stream-pixel predictions
-
-Two layers of points on one map: the stream pixels, small and drawn first, and the sampling
-sites on top of them as larger circles with a black edge, so that a site stands out even
-where its colour matches the river under it. Both are plain `ax.scatter` calls. The axes
-`BaseMap.plot` returns read untransformed coordinates as longitude and latitude in any
-projection, so neither layer needs `transform=`.
-
-The example reads two tables: the predictions at the stream pixels, as GeoParquet with one
-point per pixel (`geometry`, `prediction`), and the sites, with `longitude`, `latitude` and
-the value to show (`observed` or `residual`). Data in other formats works the same once it is
-in two frames with coordinates. Reading Parquet needs `pyarrow`, which `environment.yml`
-includes. The box is a small one, about 24 by 22 km.
-
-When the sites carry measurements, they are the same quantity as the predictions, so both
-layers share one colour scale and one colour bar, and a site compares with the river under it
-by colour:
+ESA WorldCover 10 m 2021 (Zanaga et al., 2022) for the `'nile_delta'` box, downsampled to
+3000 px across by the most common class, on a basemap in the sea's colour. Drawn by
+[`examples/plot_nile_delta_land_cover.py`](examples/plot_nile_delta_land_cover.py)
+(`pixi run example`); its core, without the legend and the recoloured water, is:
 
 ```python
-import numpy as np
-import pandas as pd
-import pyarrow.parquet as pq
-import shapely
-from matplotlib.colors import Normalize
-from plotea import BaseMap, Colorbar, scalebar
-
-path_pixels = 'stream_pixels.parquet'
-path_sites  = 'sites.parquet'
-bbox        = [1.5, 43.4, 1.8, 43.6]                                  # minx, miny, maxx, maxy in degrees
-
-kept = []                                                              # read the pixels in batches, keeping those in the box
-for batch in pq.ParquetFile(path_pixels).iter_batches(batch_size=1_000_000, columns=['geometry', 'prediction']):
-    xy    = shapely.get_coordinates(shapely.from_wkb(batch['geometry'].to_numpy(zero_copy_only=False)))
-    batch = pd.DataFrame({'lon': xy[:, 0], 'lat': xy[:, 1], 'prediction': batch['prediction'].to_numpy()})
-    kept.append(batch[batch.lon.between(bbox[0], bbox[2]) & batch.lat.between(bbox[1], bbox[3])])
-pixels = pd.concat(kept, ignore_index=True)
-sites  = pd.read_parquet(path_sites)
-sites  = sites[sites.longitude.between(bbox[0], bbox[2]) & sites.latitude.between(bbox[1], bbox[3])]
-
-values  = np.concatenate([pixels.prediction, sites.observed])
-norm    = Normalize(*np.nanpercentile(values, [2, 98]))                 # one scale for both layers
-fig, ax = BaseMap(bbox=bbox).plot()
-image   = ax.scatter(pixels.lon, pixels.lat, c=pixels.prediction, cmap='viridis', norm=norm, s=3, linewidths=0, zorder=3, rasterized=True)
-ax.scatter(sites.longitude, sites.latitude, c=sites.observed, cmap='viridis', norm=norm, s=36, edgecolors='black', linewidths=0.6, zorder=4)
-ax.scatter([], [], s=36, facecolor='white', edgecolors='black', linewidths=0.6, label=f'{len(sites):,} sites, observed')
-ax.legend(loc='upper left', fontsize=7, framealpha=0.9, edgecolor='none')
-Colorbar.attach(image, ax, label='Total nitrogen (mg/l)')
-scalebar(ax)
-fig.savefig('overlay_observed.png', dpi=300, bbox_inches='tight')
+cover   = plotea.Raster.from_worldcover('nile_delta', max_px=3000)     # fetched once, then cached
+fig, ax = plotea.BaseMap(**cover.basemap_options('nile_delta')).plot()  # the map the raster goes on
+cover.plot(ax=ax, max_px=3000)                                          # reads only what the map shows
+plotea.ScaleBar(length_km=50, location='lower right').plot(ax)
 ```
 
-When the sites carry residuals, they are a different quantity, so they get a scale of their
-own: a diverging one centred on zero with equal limits either side, and a second colour bar
-under the map. The sites are sorted so that the largest residuals are drawn last, on top. The
-bar's label says which way the residual is taken; here it is predicted minus observed, so red
-is over-prediction:
+### More
 
-```python
-sites   = sites.loc[sites.residual.abs().sort_values().index]
-limit   = np.nanpercentile(sites.residual.abs(), 98)
-fig, ax = BaseMap(bbox=bbox).plot()
-image   = ax.scatter(pixels.lon, pixels.lat, c=pixels.prediction, cmap='viridis', norm=norm, s=3, linewidths=0, zorder=3, rasterized=True)
-dots    = ax.scatter(sites.longitude, sites.latitude, c=sites.residual, cmap='RdBu_r', norm=Normalize(-limit, limit), s=36, edgecolors='black', linewidths=0.6, zorder=4)
-Colorbar.attach(image, ax, label='Predicted total nitrogen (mg/l)')
-Colorbar.attach(dots, ax, label='Residual, predicted − observed (mg/l)', orientation='horizontal', pad=0.08)
-scalebar(ax)
-fig.savefig('overlay_residuals.png', dpi=300, bbox_inches='tight')
-```
+Every part of a map is a layer, an object with `plot(ax)`, so more can go on after the map is
+drawn, or be handed to it: `plotea.Streams('rivers.gpkg').plot(ax=ax)`, or
+`plotea.BaseMap('nile_delta', layers=[...])`. Each layer carries its own colour and drawing
+order (`plotea.ZORDER`), and keywords given to it override them.
 
-What the choices are for:
-
-- **Marker sizes.** `s` is a marker's area in points², fixed on the page whatever the map
-  shows, so it is set per map. On this box a point is about 70 m, so `s=3`, a circle 2 points
-  across, makes neighbouring pixels touch: the rivers read as lines, with the steps of the
-  90 m cells still visible. `s=36` makes a site three times a pixel's width. A larger box
-  needs both smaller; on one 5° across, 0.7 and 14 keep the network visible between the sites.
-- **Colour limits.** The shared scale spans the 2nd to 98th percentile of both layers
-  together, so it covers the range this box shows, and a few extremes do not flatten the
-  rest; anything beyond takes the end colour. The residual scale is symmetric about zero, out
-  to the 98th percentile of the residuals' size.
-- **`zorder`.** The pixels at 3 sit above the land and below the sites at 4.
-- **`rasterized=True`.** A PDF or SVG then holds the pixels as one image while the sites,
-  coastlines and text stay vector, so the file stays small.
-- **Reading in batches.** A continental prediction file holds tens of millions of pixels, and
-  a small box needs a few thousand of them. Read whole into a GeoDataFrame, a file of 26 M
-  pixels peaked at 7.7 GB of memory; in batches of a million, keeping only the box, at 0.8 GB
-  (5 November 2026).
-
-### Redraw the logo and the banner
-
-The logo is a hemispherical tea bowl that is half a globe, on a saucer that is its map; the
-banner sets it beside the wordmark ploTea. Both are drawn from geometry by two scripts, so a
-change is made in their constants (view elevation, tea level, colours, font) and redrawn:
-
-```bash
-./scripts/plot_logo.py docs/_static                              # plotea_logo.{svg,pdf,png} and a 64 px PNG
-./scripts/plot_banner.py docs/_static                            # plotea_banner.{svg,pdf,png}, the README heading
-./scripts/plot_banner.py docs/_static --font 'URW Gothic' --weight normal   # another weight, or a font file's path
-```
-
-The banner draws its wordmark as glyph outlines, so it shows in the chosen font on any
-machine, GitHub included, without the font installed. Its two colours read on a light page
-and a dark one, so one transparent file serves both GitHub themes. -->
+- [`examples/plot_basemap.ipynb`](examples/plot_basemap.ipynb): the shipped examples, one
+  offline; the layers one by one; a land-cover raster; treatment plants on top, as a layer.
+- [`examples/plotea.ipynb`](examples/plotea.ipynb): the Mount Fuji tour of what a raster says
+  about itself, decimated reads, colour blended with relief, a panel layout and the same DEM
+  on HEALPix cells.
+- [`HOWTO.md`](HOWTO.md): recipes, such as downloading a box of the Copernicus DEM or
+  rebuilding the example data.
 
 ## Citing
 
-If you use any part of this repository in your research, please cite:
+To cite this repository:
+
+> Chrapkiewicz, K. (2026). *plotea: Publication-quality maps* (Version 0.1.0) [Computer
+> software]. GitHub. https://github.com/kmch/plotea
+
+```bibtex
+@software{chrapkiewicz2026plotea,
+  author  = {Chrapkiewicz, Kajetan},
+  title   = {plotea: Publication-quality maps},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/kmch/plotea},
+}
+```
+
+If you use any part of this repository in your research, please also cite:
 
 > Chrapkiewicz K., Lipp A.G., Barron L.P., Barnes R., Roberts G.G. (2024). **Apportioning
 > sources of chemicals of emerging concern along an urban river with inverse modelling.**
@@ -195,3 +174,36 @@ If you use any part of this repository in your research, please cite:
   doi     = {10.1016/j.scitotenv.2024.172827},
 }
 ```
+
+Cite the data you draw, too: the Copernicus DEM, HydroRIVERS, HydroLAKES (Messager et al.,
+2016) and ESA WorldCover, in the references below. The Copernicus DEM asks for the notice
+"© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
+by the European Union and ESA; all rights reserved". HydroRIVERS is free to use but not to
+redistribute, so plotea ships none of it; the sources of the shipped example data are in
+[`plotea/data/SOURCES.md`](plotea/data/SOURCES.md).
+
+## References
+
+Elson, P., Sales de Andrade, E., Lucas, G., May, R., Comer, R., Hattersley, R., et al. (2026).
+*SciTools/cartopy* (Version 0.26.0) [Computer software]. Zenodo.
+https://doi.org/10.5281/zenodo.1182735
+
+European Space Agency. (2022). *Copernicus DEM* [Data set]. https://doi.org/10.5270/ESA-c5d3d65
+
+Hunter, J. D. (2007). Matplotlib: A 2D graphics environment. *Computing in Science &
+Engineering, 9*(3), 90–95. https://doi.org/10.1109/MCSE.2007.55
+
+Lehner, B., & Grill, G. (2013). Global river hydrography and network routing: Baseline data
+and new approaches to study the world's large river systems. *Hydrological Processes, 27*(15),
+2171–2186. https://doi.org/10.1002/hyp.9740
+
+Messager, M. L., Lehner, B., Grill, G., Nedeva, I., & Schmitt, O. (2016). Estimating the volume
+and age of water stored in global lakes using a geo-statistical approach. *Nature
+Communications, 7*, 13603. https://doi.org/10.1038/ncomms13603
+
+Natural Earth. (n.d.). *Natural Earth: Free vector and raster map data at 1:10m, 1:50m, and
+1:110m scales*. https://www.naturalearthdata.com
+
+Zanaga, D., Van De Kerchove, R., Daems, D., De Keersmaecker, W., Brockmann, C., Kirches, G., et
+al. (2022). *ESA WorldCover 10 m 2021 v200* [Data set]. Zenodo.
+https://doi.org/10.5281/zenodo.7254221

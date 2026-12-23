@@ -2,14 +2,16 @@
 Where things are: derived from where the package sits, never written down.
 """
 from dataclasses import dataclass
+import os
 from pathlib import Path
+import platformdirs
 
 @dataclass(frozen=True)
 class Paths:
     """
-    The directories plotea reads from.
+    The directories plotea reads from, and the cache it downloads into.
 
-    A convenience for call sites -- a notebook, a test, a docs page -- and not a dependency
+    A convenience for call sites -- a notebook, a test, a script -- and not a dependency
     the library reaches into: every function takes explicit paths and this only supplies a
     default when one is not given. The root is worked out from the installed package, so
     nothing carries anyone's home directory and a checkout somewhere else gets its own paths
@@ -22,28 +24,28 @@ class Paths:
 
     Examples
     --------
-    >>> PATH.datasets / 'sardinia_elv.tif'
+    >>> PATH.styles / 'plotea.mplstyle'
 
     """
 
     root : Path
 
     @property
-    def datasets(self) -> Path:
+    def cache(self) -> Path:
         """
-        Small rasters shipped for the notebooks, the tests and the docs.
+        Where data downloaded on first use is kept: ``$PLOTEA_CACHE_DIR``, else the user cache directory.
 
-        Outside the installed package on purpose: ``pyproject.toml`` packages ``plotea*``
-        only, so these live in the repository and never go into a wheel. Somebody who
-        installed plotea from conda has the library, not the demo data, which is the right
-        way round for a plotting package.
+        Read afresh on every access, so a test or a notebook can point it elsewhere by setting
+        the environment variable. Everything in it can be deleted: it is downloaded again
+        when next needed.
 
         Examples
         --------
-        >>> PATH.datasets
+        >>> PATH.cache / 'hydrorivers'
 
         """
-        return self.root / 'datasets'
+        env = os.environ.get('PLOTEA_CACHE_DIR')
+        return Path(env).expanduser() if env else Path(platformdirs.user_cache_dir('plotea'))
 
     @property
     def styles(self) -> Path:
@@ -63,9 +65,9 @@ class Paths:
         The paths belonging to this checkout of the package.
 
         ``plotea/config.py`` sits one level below the root, so the root is its parent's
-        parent. An installed-not-editable copy has no repository above it, in which case
-        ``datasets`` simply will not exist and a caller gets a clear missing-file error
-        rather than a path into site-packages.
+        parent. An installed-not-editable copy has no repository above it, so ``styles``
+        will not exist there; the example data is package data instead, found by
+        ``plotea.example_datasets`` beside the code.
 
         Examples
         --------

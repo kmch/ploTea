@@ -14,13 +14,12 @@ Usage
     ./plot_logo.py OUT_DIR
 """
 import argparse
-from pathlib import Path
-
 import matplotlib
-import matplotlib.pyplot as plt
-import numpy as np
 from matplotlib.patches import Ellipse, PathPatch
 from matplotlib.path import Path as MplPath
+import matplotlib.pyplot as plt
+import numpy as np
+from pathlib import Path
 
 matplotlib.rcParams['svg.fonttype'] = 'none'
 matplotlib.rcParams['svg.hashsalt'] = 'plotea'  # fixed clip-path ids, so an unchanged drawing writes an unchanged file

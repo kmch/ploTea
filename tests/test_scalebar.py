@@ -11,10 +11,10 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
-from plotea.generic.scalebar import _nice, scalebar
-from plotea.maps.base import BaseMap
-from plotea.maps.carto import new_axes
-from plotea.maps.crs import laea_eu
+from plotea.generic.scalebar import ScaleBar
+from plotea.maps.basemap import BaseMap
+from plotea.maps.carto import MapAxes
+from plotea.maps.crs import Crs
 
 
 @pytest.fixture(autouse=True)
@@ -33,14 +33,14 @@ def _close_figures():
 
 def test_nice_rounding():
     """
-    ``_nice`` snaps to a 1/2/5 x 10^n length.
+    ``ScaleBar.nice`` snaps to a 1/2/5 x 10^n length.
 
     Examples
     --------
     >>> test_nice_rounding()
 
     """
-    assert _nice(37) == 50 and _nice(120) == 100 and _nice(8) == 10 and _nice(2.1) == 2
+    assert ScaleBar.nice(37) == 50 and ScaleBar.nice(120) == 100 and ScaleBar.nice(8) == 10 and ScaleBar.nice(2.1) == 2
 
 
 def test_scalebar_drawn_in_projected_metres():
@@ -52,9 +52,9 @@ def test_scalebar_drawn_in_projected_metres():
     >>> test_scalebar_drawn_in_projected_metres()
 
     """
-    ax = new_axes(plt.figure(), laea_eu())
+    ax = MapAxes.add_to(plt.figure(), Crs.laea_eu())
     ax.set_extent((7.5, 12.6, 44.6, 46.0), crs=ccrs.PlateCarree())
-    length = scalebar(ax, location='lower right', segments=4)
+    length = ScaleBar(location='lower right', segments=4).plot(ax)
     assert length > 0
     bars = [p for p in ax.patches if isinstance(p, Rectangle)]
     assert len(bars) == 4
@@ -81,3 +81,18 @@ def test_graticule_inward_padding():
     fig, ax = BaseMap(bbox='fr', crs='laea_eu', graticule_inward=True).plot()
     gl = ax.findobj(Gridliner)[0]
     assert gl.xpadding < 0 and gl.ypadding < 0
+
+
+def test_a_scale_bar_added_as_a_layer_draws_on_the_finished_map():
+    """
+    ``ScaleBar(...).plot(ax)`` after ``BaseMap.plot()`` draws the same blocks as ``scalebar=True``.
+
+    Examples
+    --------
+    >>> test_a_scale_bar_added_as_a_layer_draws_on_the_finished_map()
+
+    """
+    _, ax  = BaseMap(bbox='fr', crs='laea_eu').plot()
+    length = ScaleBar(length_km=100, segments=2).plot(ax)
+    assert length == 100
+    assert len([p for p in ax.patches if isinstance(p, Rectangle)]) == 2

@@ -13,8 +13,8 @@ centre of its pixel rather than on a corner.
 from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import numpy as np
+from plotea.generic.cbar import Colorbar
 from plotea.log import get_logger
-from plotea.maps.colorbar import Colorbar
 import xarray as xr
 
 __all__ = ['Gather', 'PhaseMap', 'Section', 'Trace']

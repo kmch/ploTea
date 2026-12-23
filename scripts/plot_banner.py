@@ -14,14 +14,12 @@ Usage
     ./plot_banner.py OUT_DIR [--font 'URW Gothic'] [--weight demibold]
 """
 import argparse
-
-import matplotlib.pyplot as plt
 from matplotlib.font_manager import FontProperties
 from matplotlib.patches import PathPatch
+import matplotlib.pyplot as plt
 from matplotlib.textpath import TextPath
 from matplotlib.transforms import Affine2D
 from pathlib import Path
-
 from plot_logo import CUP, NO_DATE, TEA, draw_bowl, draw_plate, logo_bounds  # also fixes the SVG ids
 
 WORD        = ('plo', 'Tea')    # the wordmark's two halves, drawn in CUP and TEA

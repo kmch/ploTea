@@ -10,10 +10,10 @@ pixel, and is drawn as a quadrilateral mesh from those two arrays.
 """
 import matplotlib.pyplot as plt
 import numpy as np
-
 from plotea.log import get_logger
+from plotea.maps.basemap import BaseMap
 
-__all__ = ['Swath', 'SwathPlotter']
+__all__ = ['Swath']
 
 _log = get_logger(__name__)
 
@@ -101,24 +101,6 @@ class Swath:
         """
         return None if self.values is None else self.values.shape
 
-    @classmethod
-    def from_dataarray(cls, values, lon, lat, **kwargs):
-        """
-        Build from xarray objects, taking the label and unit from the data's own attributes.
-
-        Any explicitly passed ``label``/``unit`` wins over the attributes.
-
-        Examples
-        --------
-        >>> Swath.from_dataarray(ds['s3_radiance'], ds['longitude'], ds['latitude'])
-
-        """
-        attrs  = getattr(values, 'attrs', {})
-        kwargs = {'label': attrs.get('long_name', getattr(values, 'name', '') or ''),
-                  'unit':  attrs.get('units', ''),
-                  **kwargs}
-        return cls(np.asarray(values), np.asarray(lon), np.asarray(lat), **kwargs)
-
     def decimate(self, max_px=400000):
         """
         Return a strided copy holding at most ``max_px`` pixels -- what makes a full granule drawable.
@@ -137,6 +119,47 @@ class Swath:
         _log.debug(f'{self.values.shape} -> stride {step}')
         return Swath(self.values[cut], self.lon[cut], self.lat[cut],
                      cmap=self.cmap, label=self.label, unit=self.unit, robust=self.robust)
+
+    @classmethod
+    def from_dataarray(cls, values, lon, lat, **kwargs):
+        """
+        Build from xarray objects, taking the label and unit from the data's own attributes.
+
+        Any explicitly passed ``label``/``unit`` wins over the attributes.
+
+        Examples
+        --------
+        >>> Swath.from_dataarray(ds['s3_radiance'], ds['longitude'], ds['latitude'])
+
+        """
+        attrs  = getattr(values, 'attrs', {})
+        kwargs = {'label': attrs.get('long_name', getattr(values, 'name', '') or ''),
+                  'unit':  attrs.get('units', ''),
+                  **kwargs}
+        return cls(np.asarray(values), np.asarray(lon), np.asarray(lat), **kwargs)
+
+    @staticmethod
+    def pcolormesh(values, lon, lat, ax=None, **kwargs):
+        """
+        ``pcolormesh`` of a curvilinear grid, with non-finite coordinates masked out.
+
+        A swath's lon/lat can hold NaN where the instrument saw nothing, and
+        ``pcolormesh`` raises on non-finite coordinates rather than skipping those
+        quadrilaterals, so they are masked here instead.
+
+        Examples
+        --------
+        >>> Swath.pcolormesh(values, lon, lat, ax=ax, cmap='viridis')
+
+        """
+        if ax is None:
+            ax = plt.gca()
+        bad = ~np.isfinite(lon) | ~np.isfinite(lat)
+        if bad.any():
+            lon    = np.ma.masked_array(lon, bad)
+            lat    = np.ma.masked_array(lat, bad)
+            values = np.ma.masked_array(values, bad | ~np.isfinite(values))
+        return ax.pcolormesh(lon, lat, values, **kwargs)
 
     def plot(self, ax=None, cmap=None, vmin=None, vmax=None, max_px=400000, **kwargs):
         """
@@ -166,7 +189,7 @@ class Swath:
         if ax is None:
             ax = plt.gca()
         kwargs = {'cmap': cmap, 'vmin': vmin, 'vmax': vmax, 'shading': 'auto', **kwargs}
-        return SwathPlotter.pcolormesh(swath.values, swath.lon, swath.lat, ax=ax, **kwargs)
+        return Swath.pcolormesh(swath.values, swath.lon, swath.lat, ax=ax, **kwargs)
 
     def plot_map(self, bbox=None, ax=None, fig=None, figsize=(8, 8), cmap=None, vmin=None, vmax=None, max_px=400000, title=None, cbar=True, basemap=None, **kwargs):
         """
@@ -188,59 +211,10 @@ class Swath:
         >>> fig, ax = Swath(values, lon, lat).plot_map(basemap={'graticule_step': 5})
 
         """
-        from plotea.maps.base import BaseMap
-
         if bbox is None:
             lon_min, lon_max, lat_min, lat_max = self.extent
             pad  = 0.05 * max(lon_max - lon_min, lat_max - lat_min)
             bbox = [lon_min - pad, lat_min - pad, lon_max + pad, lat_max + pad]
 
-        fig, ax = BaseMap.from_any(basemap, bbox=bbox).plot(ax=ax, fig=fig, figsize=figsize)
-        mesh    = self.plot(ax=ax, cmap=cmap, vmin=vmin, vmax=vmax, max_px=max_px, **kwargs)
-        if cbar:
-            from plotea.maps.colorbar import Colorbar
-
-            base = f'{self.label} ({self.unit})' if self.unit else self.label
-            Colorbar.attach(mesh, ax, label=base)
-        if title is not None:
-            ax.set_title(title)
-        return fig, ax
-
-
-class SwathPlotter:
-    """
-    Draw curvilinear arrays on a map. No IO, no decimation, no colour decisions.
-
-    You pass the value array and its lon/lat, so the same call works for anything
-    already in memory. Drawn on a ``LonLatAxes``, which assumes lon/lat, so no
-    ``transform`` is needed; on a stock projected ``GeoAxes`` pass
-    ``transform=ccrs.PlateCarree()``.
-
-    Examples
-    --------
-    >>> SwathPlotter.pcolormesh(values, lon, lat, ax=ax)
-
-    """
-
-    @staticmethod
-    def pcolormesh(values, lon, lat, ax=None, **kwargs):
-        """
-        ``pcolormesh`` of a curvilinear grid, with non-finite coordinates masked out.
-
-        A swath's lon/lat can hold NaN where the instrument saw nothing, and
-        ``pcolormesh`` raises on non-finite coordinates rather than skipping those
-        quadrilaterals, so they are masked here instead.
-
-        Examples
-        --------
-        >>> SwathPlotter.pcolormesh(values, lon, lat, ax=ax, cmap='viridis')
-
-        """
-        if ax is None:
-            ax = plt.gca()
-        bad = ~np.isfinite(lon) | ~np.isfinite(lat)
-        if bad.any():
-            lon    = np.ma.masked_array(lon, bad)
-            lat    = np.ma.masked_array(lat, bad)
-            values = np.ma.masked_array(values, bad | ~np.isfinite(values))
-        return ax.pcolormesh(lon, lat, values, **kwargs)
+        label = f'{self.label} ({self.unit})' if self.unit else self.label
+        return BaseMap.from_any(basemap, bbox=bbox).plot_data(self, label=label, title=title, cbar=cbar, ax=ax, fig=fig, figsize=figsize, cmap=cmap, vmin=vmin, vmax=vmax, max_px=max_px, **kwargs)

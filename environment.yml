@@ -14,9 +14,11 @@ dependencies:
   - matplotlib-base>=3.9,<4    # not matplotlib, which pulls in the Qt toolkit for nothing
   - numpy
   - pandas
+  - platformdirs          # where downloaded relief and rivers are cached
 # Geospatial
   - cartopy>=0.23
   - geopandas>=1.0
+  - pyogrio
   - rasterio
   - rioxarray
   - shapely
@@ -29,12 +31,6 @@ dependencies:
 # Tests
   - pytest
   - pytest-cov
-# Docs
-  - myst-nb
-  - myst-parser
-  - pydata-sphinx-theme
-  - sphinx
-  - sphinx-design
   - pip
   - pip:
       - healpix-geo                # the HEALPix DGGS layer: indexing on WGS84

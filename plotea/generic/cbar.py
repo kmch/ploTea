@@ -1,5 +1,5 @@
 """
-``Colorbar`` -- one colorbar treatment shared by every map, so figures match.
+``Colorbar`` -- one colorbar treatment shared by every figure, maps and sections alike, so they match.
 
 Notes
 -----
@@ -15,9 +15,11 @@ And its tick labels are formatted per figure, so one panel reads 0.05 and the ne
 5e-02. Fixing the formatter once here is what makes a set of figures look like a set.
 
 """
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import BoundaryNorm, ListedColormap, LogNorm, SymLogNorm
 import matplotlib.pyplot as plt
 from matplotlib.ticker import ScalarFormatter
-
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from plotea.log import get_logger
 
 __all__ = ['Colorbar']
@@ -89,9 +91,6 @@ class Colorbar:
         >>> Colorbar.attach(image, ax, orientation='horizontal', rect=(0.04, 0.9, 0.3, 0.02))
 
         """
-        import matplotlib.pyplot as plt
-        from mpl_toolkits.axes_grid1.inset_locator import inset_axes
-
         horizontal = orientation == 'horizontal'
         if rect is not None:
             anchor = tuple(rect)
@@ -122,6 +121,65 @@ class Colorbar:
         return bar
 
     @staticmethod
+    def attach_discrete(fig, cax, cmap, norm, label=None, orientation: str = 'vertical', **kwargs):
+        """
+        Draw the legend for a banded scale (``DiscreteCmap.from_bounds``) as equal-size blocks, with no end triangles.
+
+        A banded scale carries its open-ended first and last bands as the colormap's
+        under/over colours, so a plain colorbar renders them as thin triangles. This lays out
+        every band, those two included, as a block of equal size, with the class boundaries
+        ticked between blocks: the classified-legend look of an exposure or hazard map.
+
+        Parameters
+        ----------
+        fig : matplotlib.figure.Figure
+            The figure the colorbar belongs to.
+        cax : matplotlib.axes.Axes
+            The axes to draw the colorbar into (e.g. an ``ax.inset_axes([...])``).
+        cmap, norm : from ``DiscreteCmap.from_bounds``
+            The classified colormap and boundary norm.
+        label : str, optional
+            Axis label for the colorbar.
+        orientation : str
+            'vertical' (default) or 'horizontal'.
+        **kwargs
+            Passed to ``fig.colorbar``.
+
+        Returns
+        -------
+        matplotlib.colorbar.Colorbar
+
+        Examples
+        --------
+        >>> scheme = DiscreteCmap.from_bounds()
+        >>> cax = ax.inset_axes([0.9, 0.55, 0.03, 0.4])
+        >>> bar = Colorbar.attach_discrete(fig, cax, scheme.cmap, scheme.norm, label='TN (mg L$^{-1}$)')
+
+        """
+        colours    = [cmap.get_under()] + [cmap(i) for i in range(cmap.N)] + [cmap.get_over()]
+        n          = len(colours)
+        block_norm = BoundaryNorm(list(range(n + 1)), n)   # equal integer-wide blocks
+        bar = fig.colorbar(ScalarMappable(cmap=ListedColormap(colours), norm=block_norm), cax=cax, orientation=orientation, spacing='uniform', **kwargs)
+        bar.set_ticks(range(1, n))                           # ticks sit between blocks
+        bar.set_ticklabels([Colorbar.format_boundary(b) for b in norm.boundaries])
+        if label is not None:
+            bar.set_label(label)
+        return bar
+
+    @staticmethod
+    def format_boundary(value: float) -> str:
+        """
+        A class boundary written compactly: an integer when whole, else a trimmed float.
+
+        Examples
+        --------
+        >>> Colorbar.format_boundary(5.0), Colorbar.format_boundary(2.5)
+        ('5', '2.5')
+
+        """
+        return str(int(value)) if float(value).is_integer() else f'{value:g}'
+
+    @staticmethod
     def format_ticks(bar, powerlimits=(-3, 4), ticksize=7):
         """
         Write the tick numbers the same way on every figure.
@@ -147,8 +205,6 @@ class Colorbar:
         >>> Colorbar.format_ticks(bar, powerlimits=(-3, 4))
 
         """
-        from matplotlib.colors import LogNorm, SymLogNorm
-
         if isinstance(getattr(bar, 'norm', None), (LogNorm, SymLogNorm)):
             return bar
         formatter = ScalarFormatter(useMathText=True)

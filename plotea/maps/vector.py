@@ -1,40 +1,30 @@
 """
-Vector data.
+Vector layers: the generic ``Vector``, and the datasets a basemap draws -- rivers, lakes, basins, countries.
 
 """
-import os
-from pathlib import Path
-
+import cartopy.io.shapereader as shpreader
+import copy
 import geopandas as gpd
-import matplotlib.pyplot as plt
+import math
 import numpy as np
+import os
 import pandas as pd
-from shapely.geometry import box as shapely_box
-
+from pathlib import Path
+from plotea.config import PATH
 from plotea.log import get_logger
-from plotea.maps.registry import ROIS # used by Bbox.from_name
+from plotea.maps.basemap_styles import BASEMAP_STYLE_DEFAULT, ZORDER
+from plotea.maps.fetch import download
+from plotea.maps.rois import Bbox
+import rasterio
+import shapely
+from shapely.geometry import LineString, MultiLineString
+
+__all__ = ['Country', 'HydroBasins', 'HydroLakes', 'HydroRivers', 'Lakes', 'Streams', 'Vector']
 
 _log = get_logger(__name__)
 
-# Helper functions -----------------------------------------------------
-
-def _read_bbox(bbox):
-    """
-    Turn a ``Bbox.from_any`` input into the ``(minx, miny, maxx, maxy)`` tuple GeoPandas reads with.
-
-    Examples
-    --------
-    >>> _read_bbox('fr')
-    (-4.762, 41.384, 9.556, 51.097)
-
-    """
-    if bbox is None:
-        return None
-    xmin, xmax, ymin, ymax = Bbox.from_any(bbox).extent
-    return (xmin, ymin, xmax, ymax)
-
-
-# Main abstractions -----------------------------------------------------
+# The classes run A-Z where inheritance allows: a subclass follows its base, so Vector
+# comes first, HydroLakes after Lakes and HydroRivers after Streams.
 
 class Vector:
     """
@@ -43,27 +33,38 @@ class Vector:
     Can be initialised with a file path, a GeoDataFrame, both, or neither.
     Data is loaded from disk lazily -- only when first accessed via ``.data``.
 
+    Any vector is a map layer: ``plot(ax)`` draws it, so it can go in
+    ``BaseMap(layers=[...])`` or onto a map after ``BaseMap.plot()``. Its look is the class's
+    defaults (``_PLOT``), overridden by the ``plot_kwargs`` given here, overridden by the
+    keywords of a ``plot`` call.
+
     Parameters
     ----------
     path : str or Path, optional
     data : geopandas.GeoDataFrame, optional
+    **plot_kwargs
+        How to draw it, passed to ``GeoDataFrame.plot``: ``color``, ``markersize``, ...
+
+    Examples
+    --------
+    >>> Vector('plants.gpkg', color='black', markersize=4).plot(ax)
+    >>> BaseMap('nile_delta', relief=True, layers=[Vector(data=plants, color='black')]).plot()
+
     """
 
-    def __init__(self, path=None, data=None):
-        self.path = Path(path) if path is not None else None
-        self._data = data
+    _PLOT = dict(zorder=ZORDER['points'])
+
+    def __init__(self, path=None, data=None, **plot_kwargs):
+        self.path        = Path(path) if path is not None else None
+        self._data       = data
+        self.plot_kwargs = plot_kwargs
 
     def __repr__(self):
-        return f"Vector(path={self.path}, data={'loaded' if self._data is not None else 'not loaded'})"
+        return f"{type(self).__name__}(path={self.path}, data={'loaded' if self._data is not None else 'not loaded'})"
 
-    def info(self):
-        print(f"path    : {self.path}")
-        print(f"has data: {self._data is not None}")
-        if self.data is not None:
-            print(f"rows    : {len(self.data)}")
-            print(f"crs     : {self.crs}")
-            print(f"columns : {list(self.data.columns)}")
-            print(f"bounds  : {self.data.total_bounds}")
+    @property
+    def crs(self):
+        return self.data.crs if self.data is not None else None
 
     @property
     def data(self) -> gpd.GeoDataFrame | None:
@@ -75,10 +76,6 @@ class Vector:
     def data(self, value):
         self._data = value
 
-    @property
-    def crs(self):
-        return self.data.crs if self.data is not None else None
-
     def clip(self, mask_geometry, keep_geom_type=True) -> 'Vector':
         """Clip to *mask_geometry*. Returns a new Vector; self is not modified."""
         if self.data is None:
@@ -86,18 +83,63 @@ class Vector:
         clipped = gpd.clip(self.data, mask_geometry, keep_geom_type=keep_geom_type).reset_index(drop=True)
         return Vector(data=clipped)
 
-    def to_crs(self, crs) -> 'Vector':
-        """Return a new Vector reprojected to *crs*."""
-        if self.data is None:
-            raise ValueError("No data to reproject.")
-        return Vector(data=self.data.to_crs(crs))
+    @classmethod
+    def from_any(cls, vector) -> 'Vector | None':
+        """
+        Coerce a ``Vector``, a GeoDataFrame, a path, or None into this class (or None).
+
+        A ``Vector`` of another class keeps its data and path and takes this class's
+        drawing, so ``Lakes.from_any(Vector('lakes.gpkg'))`` fills polygons.
+
+        Examples
+        --------
+        >>> Lakes.from_any('lakes.gpkg')
+        >>> Lakes.from_any(None) is None
+        True
+
+        """
+        if vector is None or type(vector) is cls:
+            return vector
+        if isinstance(vector, Vector):
+            return cls(path=vector.path, data=vector._data, **vector.plot_kwargs)
+        if isinstance(vector, gpd.GeoDataFrame):
+            return cls(data=vector)
+        if isinstance(vector, (str, Path)):
+            return cls(path=vector)
+        raise TypeError(f'a vector is a Vector, a GeoDataFrame, a path or None; got {type(vector).__name__}')
+
+    def info(self):
+        print(f"path    : {self.path}")
+        print(f"has data: {self._data is not None}")
+        if self.data is not None:
+            print(f"rows    : {len(self.data)}")
+            print(f"crs     : {self.crs}")
+            print(f"columns : {list(self.data.columns)}")
+            print(f"bounds  : {self.data.total_bounds}")
 
     def plot(self, ax=None, **kwargs):
-        """Plot the vector geometry. Drawing is delegated to plot.plot_vector."""
+        """
+        Draw the vector on ``ax``, reprojected to the axes' projection first; keywords override its look.
+
+        Reprojecting once and drawing in the axes' own CRS lets cartopy skip its slow
+        per-vertex reprojection of every feature (a dense network: minutes -> seconds).
+
+        Examples
+        --------
+        >>> Vector('plants.gpkg').plot(ax, color='black', markersize=3)
+
+        """
         if self.data is None:
-            raise ValueError("No data to plot.")
-        from .plot import plot_vector
-        return plot_vector(self.data, ax=ax, **kwargs)
+            raise ValueError('No data to plot.')
+        data = self.data
+        if data.empty:                          # a box no lake or plant reaches
+            return ax
+        kwargs = {**self._PLOT, **self.plot_kwargs, **kwargs}
+        proj   = getattr(ax, 'projection', None)
+        if proj is not None and data.crs is not None and 'transform' not in kwargs:
+            data = data.to_crs(proj)
+            kwargs['transform'] = proj
+        return data.plot(ax=ax, **kwargs)
 
     def save(self, out_file) -> Path:
         """Write to *out_file* (format inferred from extension). Returns the path."""
@@ -109,144 +151,27 @@ class Vector:
         _log.info(f"Saved vector to {out_file}")
         return out_file
 
-class Dataframe:
-    def __init__(self, df: pd.DataFrame = None):
-        self.df = df
+    def to_crs(self, crs) -> 'Vector':
+        """Return a new Vector reprojected to *crs*."""
+        if self.data is None:
+            raise ValueError("No data to reproject.")
+        return Vector(data=self.data.to_crs(crs))
 
-    def plot_xy(self, column: str, xcol='lon', ycol='lat', ax=None, cmap='viridis',
-                vmin=None, vmax=None, cbar=True, marker='o', marker_size=10,
-                edgecolor='none', label=None, title=None, zorder=None):
-        if ax is None:
-            ax = plt.gca()
-        if label is None:
-            label = column
-        df = self.df
-        scatter = ax.scatter(df[xcol], df[ycol], c=df[column],
-                             cmap=cmap, marker=marker, s=marker_size,
-                             vmin=vmin, vmax=vmax, edgecolor=edgecolor, zorder=zorder)
-        if cbar:
-            plt.colorbar(scatter, ax=ax, label=label)
-        ax.set_xlabel(xcol)
-        ax.set_ylabel(ycol)
-        ax.set_title(title)
-        return ax
-
-class Geodataframe(Dataframe):
-    def __init__(self, gdf):
-        super().__init__(df=gdf)
-        self.gdf = gdf
-
-    @classmethod
-    def as_frame(cls, obj):
+    def with_defaults(self, **plot_kwargs) -> 'Vector':
         """
-        Return the underlying ``GeoDataFrame`` of a ``Geodataframe``, else ``obj`` unchanged.
+        A shallow copy drawn with these keywords unless its own ``plot_kwargs`` say otherwise.
 
-        Lets callers accept either a wrapped ``Geodataframe`` or a plain frame and
-        work with the frame uniformly.
+        How ``BaseMap`` gives rivers and lakes its style's colours while a colour you set on
+        the vector still wins.
 
         Examples
         --------
-        >>> Geodataframe.as_frame(Geodataframe(gdf)) is gdf
-        True
-        >>> Geodataframe.as_frame(gdf) is gdf
-        True
+        >>> Lakes('lakes.gpkg').with_defaults(facecolor='#cfe1f2').plot(ax)
 
         """
-        return obj.gdf if isinstance(obj, cls) else obj
-
-    def plot(self, column: str, ax=None, **kwargs):
-        """
-        Plot using geometry coordinates extracted from GeoDataFrame.
-        
-        """
-        df = self.df.copy()
-        df["longitude"] = self.gdf.geometry.x
-        df["latitude"]  = self.gdf.geometry.y
-        kwargs['xcol'] = 'longitude'
-        kwargs['ycol'] = 'latitude'
-        self.df = df
-        return super().plot_xy(column=column, ax=ax, **kwargs)
-
-
-# Basins ---------------------------------------------------------------
-
-class Basins(Vector):
-    pass
-
-class HydroBasins(Basins):
-    """
-    HydroBASINS drainage basins at a given Pfafstetter level (1 coarse ... 12 fine).
-
-    A ``Vector`` over the HydroBASINS shapefiles: coarser levels give fewer, larger
-    basins (useful e.g. as conservative spatial cross-validation groups), finer
-    levels give many small sub-basins. Loaded lazily like any ``Vector`` -- draw
-    with ``.plot(ax=ax)``.
-
-    Parameters
-    ----------
-    level : int
-        Pfafstetter level, 1-12.
-    base_dir : str or Path, optional
-        Directory holding ``hybas_{region}_lev{NN}_v1c.shp``. Defaults to the
-        ``HYDROBASINS_DIR`` environment variable; a consumer package can set that
-        from its own config so ``HydroBasins(level)`` works with no path.
-    region : str
-        HydroBASINS regional code in the filename (e.g. 'eu', 'na', 'as').
-
-    Examples
-    --------
-    >>> hb = HydroBasins(level=2)                     # HYDROBASINS_DIR must be set
-    >>> hb = HydroBasins(level=6, base_dir='~/data/hybas_eu_lev01-12_v1c')
-    >>> fig, ax = plotea.BaseMap(bbox='eu').plot()
-    >>> hb.data.plot(ax=ax, facecolor='none', edgecolor='b')
-
-    """
-
-    id_col = 'HYBAS_ID'
-
-    def __init__(self, level, base_dir=None, region: str = 'eu') -> None:
-        """
-        Resolve the shapefile for ``level`` and ``region``; the geometry loads lazily.
-
-        Examples
-        --------
-        >>> hb = HydroBasins(level=2)
-
-        """
-        if not 1 <= level <= 12:
-            raise ValueError(f'HydroBASINS level must be 1-12, got {level}.')
-        self.level = level
-        self.region = region
-        base = base_dir if base_dir is not None else os.environ.get('HYDROBASINS_DIR')
-        if not base:
-            raise ValueError('HydroBasins needs base_dir, or the HYDROBASINS_DIR environment variable.')
-        self.base_dir = Path(base).expanduser()
-        super().__init__(path=self._file_path())
-
-    def __repr__(self):
-        """
-        Show the level and resolved path.
-
-        Examples
-        --------
-        >>> repr(HydroBasins(level=2))
-
-        """
-        return f'HydroBasins(level={self.level}, path={self.path})'
-
-    def _file_path(self) -> Path:
-        """
-        Return the ``hybas_{region}_lev{NN}_v1c.shp`` path, raising if it is missing.
-
-        Examples
-        --------
-        >>> HydroBasins(level=2)._file_path()
-
-        """
-        path = self.base_dir / f'hybas_{self.region}_lev{self.level:02d}_v1c.shp'
-        if not path.exists():
-            raise FileNotFoundError(f'HydroBASINS shapefile not found: {path}')
-        return path
+        out = copy.copy(self)
+        out.plot_kwargs = {**plot_kwargs, **self.plot_kwargs}
+        return out
 
 
 # Countries ------------------------------------------------------------
@@ -337,143 +262,118 @@ class Country(Vector):
         >>> gdf = Country('fr')._load()
 
         """
-        from plotea.maps import carto  # cartopy access stays in carto
-        gdf = gpd.read_file(carto.countries_shapefile(self.resolution))
+        gdf = gpd.read_file(self.shapefile(self.resolution))
         sel = gdf[gdf['ISO_A2_EH'] == self.iso]
         if sel.empty:
             raise KeyError(f'no country with ISO_A2_EH == {self.iso!r} in Natural Earth admin_0_countries')
-        _log.info('%s: %d feature(s) selected', self.iso, len(sel))
+        _log.info(f'{self.iso}: {len(sel)} feature(s) selected')
         if self._clip:
             clip_box = Bbox.from_name(self.roi, pad=self._pad).bbox
             sel = gpd.clip(sel, clip_box)
         return sel.dissolve().reset_index(drop=True)
 
-
-# Streams ------------------------------------------------------------
-
-class Streams(Vector):
-    """
-    A stream / river line network -- a ``Vector`` whose ``plot`` draws lines.
-
-    Notes
-    -----
-    A thin base over ``Vector`` that only fixes line-appropriate plot defaults
-    (a blue hairline); subclasses such as ``HydroRivers`` add dataset knowledge.
-
-    Examples
-    --------
-    >>> Streams(data=rivers_gdf).plot(ax=ax, linewidth=0.6)
-
-    """
-
-    _PLOT = dict(color='#4b8fbf', linewidth=0.4)
-
-    def plot(self, ax=None, width_by=None, width_range=(0.15, 1.2), **kwargs):
+    @staticmethod
+    def shapefile(resolution: str = '50m') -> str:
         """
-        Draw the streams as lines; optionally taper the line width by river size.
+        The path to the Natural Earth ``admin_0_countries`` shapefile (country polygons).
 
-        Parameters
-        ----------
-        ax : matplotlib axes, optional
-        width_by : str, optional
-            A column (e.g. 'UPLAND_SKM' or 'ORD_STRA') to scale line width by, on a
-            log scale between ``width_range``. This is what makes a dense, connected
-            network read naturally -- headwaters as hairlines, main stems bold --
-            rather than a sparse threshold that leaves branches dangling.
-        width_range : tuple
-            ``(min, max)`` line widths in points for the smallest and largest rivers.
-        **kwargs
-            Override the blue-hairline defaults (``color``, ``linewidth``, ...).
+        Fetched and cached by cartopy exactly like the basemap layers, so the first call at a
+        given resolution reaches the network and every call after is offline. This is a
+        *different* file from the border lines ``Borders`` draws
+        (``admin_0_boundary_lines_land``): those are outlines, this carries the filled
+        country polygons and their ISO attributes.
 
         Examples
         --------
-        >>> streams.plot(ax=ax, width_by='UPLAND_SKM')
-        >>> streams.plot(ax=ax, color='steelblue', linewidth=0.8)
+        >>> gdf = gpd.read_file(Country.shapefile('50m'))
 
         """
-        if self.data is None:
-            raise ValueError('No data to plot.')
-        data = self.data
-        if width_by is not None and width_by in data:
-            v = np.log10(np.asarray(data[width_by], dtype=float).clip(1.0))
-            lo, hi = float(v.min()), float(v.max())
-            kwargs['linewidth'] = width_range[0] if hi <= lo else np.interp(v, (lo, hi), width_range)
-        # Reproject to the axes CRS once and draw in it, so cartopy skips its slow
-        # per-vertex reprojection of every reach (a dense network: minutes -> seconds).
-        proj = getattr(ax, 'projection', None)
-        if proj is not None and data.crs is not None and 'transform' not in kwargs:
-            data = data.to_crs(proj)
-            kwargs['transform'] = proj
-        return data.plot(ax=ax, **{**self._PLOT, **kwargs})
+        return shpreader.natural_earth(resolution=resolution, category='cultural', name='admin_0_countries')
 
-class HydroRivers(Streams):
+
+# Basins ---------------------------------------------------------------
+
+class HydroBasins(Vector):
     """
-    The HydroRIVERS network, read filtered to the major rivers of a view.
+    HydroBASINS drainage basins at a given Pfafstetter level (1 coarse ... 12 fine).
 
-    Only reaches with upstream catchment area >= ``min_upland`` (km2) within
-    ``bbox`` are read, via an attribute + spatial filter at read time, so the
-    ~1e6-feature file loads in a moment. Upstream area is chosen over discharge
-    because it grows monotonically downstream, so the kept network stays *connected*
-    to the sea -- a discharge threshold instead severs low-flow main stems in arid
-    regions and leaves tributaries dangling. The schema also carries ``DIS_AV_CMS``
-    (mean discharge), ``ORD_FLOW`` (1-10, lower = larger) and ``ORD_STRA``.
+    A ``Vector`` over the HydroBASINS shapefiles: coarser levels give fewer, larger
+    basins (useful e.g. as conservative spatial cross-validation groups), finer
+    levels give many small sub-basins. Loaded lazily like any ``Vector`` -- draw
+    with ``.plot(ax=ax)``.
 
     Parameters
     ----------
-    path : str or Path
-        The HydroRIVERS ``.gdb`` (or any HydroRIVERS-schema file).
-    min_upland : float or None
-        Keep reaches with ``UPLAND_SKM >= min_upland``; None keeps all (slow).
-    bbox : str or Bbox or geometry, optional
-        Anything ``Bbox.from_any`` accepts (e.g. 'fr'); only rivers intersecting it
-        are read.
+    level : int
+        Pfafstetter level, 1-12.
+    base_dir : str or Path, optional
+        Directory holding ``hybas_{region}_lev{NN}_v1c.shp``. Defaults to the
+        ``HYDROBASINS_DIR`` environment variable; a consumer package can set that
+        from its own config so ``HydroBasins(level)`` works with no path.
+    region : str
+        HydroBASINS regional code in the filename (e.g. 'eu', 'na', 'as').
 
     Examples
     --------
-    >>> HydroRivers(path, min_upland=5000, bbox='fr').plot(ax=ax)
+    >>> hb = HydroBasins(level=2)                     # HYDROBASINS_DIR must be set
+    >>> hb = HydroBasins(level=6, base_dir='~/data/hybas_eu_lev01-12_v1c')
+    >>> fig, ax = plotea.BaseMap(bbox='eu').plot()
+    >>> hb.data.plot(ax=ax, facecolor='none', edgecolor='b')
 
     """
 
-    def __init__(self, path, min_upland: float = 1000.0, bbox=None) -> None:
+    id_col = 'HYBAS_ID'
+
+    def __init__(self, level, base_dir=None, region: str = 'eu') -> None:
         """
-        Store the read filters; the network loads lazily on first ``.data`` access.
+        Resolve the shapefile for ``level`` and ``region``; the geometry loads lazily.
 
         Examples
         --------
-        >>> rivers = HydroRivers(path, min_upland=20000, bbox='eu')
+        >>> hb = HydroBasins(level=2)
 
         """
-        super().__init__(path=path)
-        self.min_upland = min_upland
-        self._bbox = bbox
+        if not 1 <= level <= 12:
+            raise ValueError(f'HydroBASINS level must be 1-12, got {level}.')
+        self.level = level
+        self.region = region
+        base = base_dir if base_dir is not None else os.environ.get('HYDROBASINS_DIR')
+        if not base:
+            raise ValueError('HydroBasins needs base_dir, or the HYDROBASINS_DIR environment variable.')
+        self.base_dir = Path(base).expanduser()
+        super().__init__(path=self._file_path())
 
-    @property
-    def data(self) -> gpd.GeoDataFrame:
+    def __repr__(self):
         """
-        The filtered river lines, read once and cached.
+        Show the level and resolved path.
 
         Examples
         --------
-        >>> HydroRivers(path, bbox='fr').data.crs
-        <Geographic 2D CRS: EPSG:4326>
+        >>> repr(HydroBasins(level=2))
 
         """
-        if self._data is None:
-            where = None if self.min_upland is None else f'UPLAND_SKM >= {self.min_upland}'
-            self._data = gpd.read_file(self.path, where=where, bbox=_read_bbox(self._bbox))
-            _log.info('%d river reaches (upland >= %s km2)', len(self._data), self.min_upland)
-        return self._data
+        return f'HydroBasins(level={self.level}, path={self.path})'
 
-    @data.setter
-    def data(self, value):
-        self._data = value
+    def _file_path(self) -> Path:
+        """
+        Return the ``hybas_{region}_lev{NN}_v1c.shp`` path, raising if it is missing.
+
+        Examples
+        --------
+        >>> HydroBasins(level=2)._file_path()
+
+        """
+        path = self.base_dir / f'hybas_{self.region}_lev{self.level:02d}_v1c.shp'
+        if not path.exists():
+            raise FileNotFoundError(f'HydroBASINS shapefile not found: {path}')
+        return path
 
 
 # Lakes --------------------------------------------------------------
 
 class Lakes(Vector):
     """
-    Lake polygons -- a ``Vector`` whose ``plot`` fills the water bodies.
+    Lake polygons -- a ``Vector`` whose ``plot`` fills the water bodies in the lake colour.
 
     Examples
     --------
@@ -481,20 +381,8 @@ class Lakes(Vector):
 
     """
 
-    _PLOT = dict(facecolor='#cfe1f2', edgecolor='none')
+    _PLOT = dict(facecolor=BASEMAP_STYLE_DEFAULT.lake, edgecolor='none', zorder=ZORDER['lakes'])
 
-    def plot(self, ax=None, **kwargs):
-        """
-        Draw the lakes as filled polygons; keyword args override the pale-blue defaults.
-
-        Examples
-        --------
-        >>> lakes.plot(ax=ax, facecolor='#d6e6f2')
-
-        """
-        if self.data is None:
-            raise ValueError('No data to plot.')
-        return self.data.plot(ax=ax, **{**self._PLOT, **kwargs})
 
 class HydroLakes(Lakes):
     """
@@ -544,8 +432,8 @@ class HydroLakes(Lakes):
         """
         if self._data is None:
             where = None if self.min_area is None else f'Lake_area >= {self.min_area}'
-            self._data = gpd.read_file(self.path, where=where, bbox=_read_bbox(self._bbox))
-            _log.info('%d lakes (area >= %s km2)', len(self._data), self.min_area)
+            self._data = gpd.read_file(self.path, where=where, bbox=Bbox.from_any(self._bbox).bounds)
+            _log.info(f'{len(self._data)} lakes (area >= {self.min_area} km2)')
         return self._data
 
     @data.setter
@@ -553,260 +441,304 @@ class HydroLakes(Lakes):
         self._data = value
 
 
-# Miscellaneous --------------------------------------------------------
+# Streams ------------------------------------------------------------
 
-class Bbox:
+class Streams(Vector):
     """
-    A padded bounding box derived from a polygon geometry or raw bounds.
-
-    Parameters
-    ----------
-    geometry : GeoDataFrame or GeoSeries or list
-        Input geometry, or a ``[minx, miny, maxx, maxy]`` bounds sequence, to
-        derive the box from.
-    target_crs : str or int or CRS, optional
-        Reproject the geometry to this CRS before computing bounds. When None, the
-        geometry's own CRS is kept (or, for a raw bounds sequence, left unset).
-    pad : float
-        Fractional padding added to each side (0.1 = 10% of width/height).
+    A stream / river line network -- a ``Vector`` whose ``plot`` draws lines.
 
     Notes
     -----
-    In the ``BaseMap`` flow a ``Bbox`` is the *view*: its ``extent`` -- in lon/lat
-    degrees, ordered the way cartopy's ``set_extent`` wants -- is what crops the
-    map, or None for the whole world. You rarely build one directly; ``BaseMap``
-    calls ``Bbox.from_any``, which accepts a name (a key of ``ROIS``), a raw box, a
-    geometry, an existing ``Bbox`` or None/'world', and always returns a ``Bbox`` --
-    the whole world being a ``Bbox.world()`` in the unbounded state.
+    A thin base over ``Vector`` that only fixes line-appropriate plot defaults
+    (a hairline in the basemap style's river colour); subclasses such as ``HydroRivers`` add
+    dataset knowledge.
 
     Examples
     --------
-    >>> bbox = Bbox([-10, 35, 35, 72], target_crs=4326, pad=0.1)
-    >>> bbox.extent          # (xmin, xmax, ymin, ymax) in lon/lat degrees
-    >>> bbox.plot()
+    >>> Streams(data=rivers_gdf).plot(ax=ax, linewidth=0.6)
 
     """
 
-    def __init__(self, geometry=None, target_crs=None, pad: float = 0.0) -> None:
+    _PLOT = dict(color=BASEMAP_STYLE_DEFAULT.river, linewidth=0.4, zorder=ZORDER['streams'])
+
+    @staticmethod
+    def chaikin(coords, passes: int = 2) -> np.ndarray:
         """
-        Build the box, or leave it empty when ``geometry`` is None.
+        Round a polyline's corners by Chaikin's corner cutting, keeping its two end points.
+
+        Each pass replaces every segment by points a quarter and three quarters along it, so a
+        staircase traced on a raster grid becomes a curve within a quarter cell of it. The ends
+        stay put, so reaches that met at a confluence still meet.
 
         Examples
         --------
-        >>> bbox = Bbox([-10, 35, 35, 72], target_crs=4326)
+        >>> Streams.chaikin(np.array([[0, 0], [1, 0], [1, 1]]), passes=1).tolist()
+        [[0.0, 0.0], [0.75, 0.0], [1.0, 0.25], [1.0, 1.0]]
 
         """
-        self.bbox = None
-        self.is_world = False
-        if geometry is not None:
-            self._build(geometry, target_crs=target_crs, pad=pad)
+        coords = np.asarray(coords, dtype=float)
+        for _ in range(passes):
+            if len(coords) < 3:
+                break
+            p, q      = coords[:-1], coords[1:]
+            cut       = np.empty((2 * len(p), coords.shape[1]))
+            cut[0::2] = 0.75 * p + 0.25 * q
+            cut[1::2] = 0.25 * p + 0.75 * q
+            coords    = np.vstack([coords[:1], cut[1:-1], coords[-1:]])
+        return coords
 
-    def __repr__(self):
+    def on_land(self, water_file, classes=(1, 2)) -> 'Streams':
         """
-        The box's identity is the ground it covers, so show that rather than an address.
+        A copy with every stretch over sea or lake pixels cut out, each line split where it enters the water.
 
-        Examples
-        --------
-        >>> Bbox.from_any('eu')
-        Bbox(west=-10.00, east=30.00, south=35.00, north=72.00)
-
-        """
-        if self.is_world:
-            return 'Bbox(world)'
-        if self.bbox is None:
-            return 'Bbox(empty)'
-        west, east, south, north = self.extent
-        return (f'Bbox(west={west:.2f}, east={east:.2f}, '
-                f'south={south:.2f}, north={north:.2f})')
-
-    @classmethod
-    def from_any(cls, bbox) -> 'Bbox':
-        """
-        Coerce a name, a raw box, a geometry, an existing ``Bbox`` or None/'world' into a ``Bbox``.
-
-        This is the single entry point ``BaseMap`` uses to normalise its ``bbox``
-        argument; it always returns a ``Bbox`` (the whole world is a ``Bbox`` in the
-        unbounded state, not ``None``).
+        A river network carries its flow through lakes and out across estuaries, as it must;
+        drawn over a map whose water comes from a raster, those stretches are lines on open
+        water. Rivers (class 3 of the Copernicus mask) are kept: a line along a wide river is
+        the river. Each line is sampled every half pixel against the mask, so the cut is as
+        sharp as the water's edge.
 
         Parameters
         ----------
-        bbox : str or list or GeoDataFrame or GeoSeries or Bbox or None
-            A key of ``ROIS``; the name 'world' or None for the whole world; a
-            ``[minx, miny, maxx, maxy]`` box; a geometry; or an existing ``Bbox``
-            (returned unchanged).
-
-        Returns
-        -------
-        Bbox
+        water_file : str or Path
+            Water classes on a grid in the lines' CRS, as ``Copernicus.water_path``: 0 land,
+            1 ocean, 2 lake, 3 river.
+        classes : tuple of int
+            The classes a line may not cross.
 
         Examples
         --------
-        >>> Bbox.from_any('eu').extent
-        (-10.0, 35.0, 35.0, 72.0)
-        >>> Bbox.from_any(None).is_world
-        True
-        >>> Bbox.from_any('world').is_world
-        True
+        >>> HydroRivers.fetch('mount_fuji').on_land(Copernicus('mount_fuji').fetch().water_path)
 
         """
-        if bbox is None:
-            return cls.world()
-        if isinstance(bbox, Bbox):
-            return bbox
-        if isinstance(bbox, str):
-            return cls.world() if bbox == 'world' else cls.from_name(bbox)
-        return cls(bbox)
+        out = copy.copy(self)
+        if self.data.empty:
+            return out
+        with rasterio.open(water_file) as src:
+            wet_grid = np.isin(src.read(1), classes)
+            inverse  = ~src.transform
+            step     = min(src.res) / 2
+        single        = self.data.explode(index_parts=False).reset_index(drop=True)
+        dense         = shapely.segmentize(single.geometry.values, max_segment_length=step)
+        coords, owner = shapely.get_coordinates(dense, return_index=True)
+        cols, rows    = inverse @ (coords[:, 0], coords[:, 1])
+        rows, cols    = np.floor(rows).astype(int), np.floor(cols).astype(int)
+        inside        = (rows >= 0) & (rows < wet_grid.shape[0]) & (cols >= 0) & (cols < wet_grid.shape[1])
+        wet           = np.zeros(len(coords), dtype=bool)
+        wet[inside]   = wet_grid[rows[inside], cols[inside]]
+        # A run is consecutive vertices of one line, all dry or all wet; each dry run of two or
+        # more vertices becomes a line of its own, carrying its parent's attributes.
+        starts = np.flatnonzero(np.r_[True, (owner[1:] != owner[:-1]) | (wet[1:] != wet[:-1])])
+        ends   = np.r_[starts[1:], len(coords)]
+        keep   = [(a, b) for a, b in zip(starts, ends) if not wet[a] and b - a >= 2]
+        pieces = single.iloc[[owner[a] for a, _ in keep]].copy()
+        pieces['geometry'] = [LineString(coords[a:b]) for a, b in keep]
+        out.data = pieces.reset_index(drop=True)
+        _log.info(f'{len(single)} lines -> {len(out.data)} on land ({int(wet.sum())} of {len(wet)} vertices over water)')
+        return out
 
-    @classmethod
-    def world(cls) -> 'Bbox':
+    def plot(self, ax=None, width_by='UPLAND_SKM', width_range=(0.15, 1.2), **kwargs):
         """
-        The whole-world view: an unbounded ``Bbox`` whose ``extent`` is None.
-
-        Notes
-        -----
-        A ``None`` extent is the signal ``BaseMap``/cartopy read as "draw the whole
-        globe" (``set_global``), so the world is a first-class ``Bbox`` state rather
-        than a ``None`` special case threaded through the call sites.
-
-        Examples
-        --------
-        >>> Bbox.world().extent is None
-        True
-
-        """
-        box = cls()
-        box.is_world = True
-        return box
-
-    @classmethod
-    def from_name(cls, name: str, pad: float = 0.0) -> 'Bbox':
-        """
-        Build a ``Bbox`` from a named region of interest in ``ROIS``.
+        Draw the streams as lines, tapered by river size where the data has ``width_by``.
 
         Parameters
         ----------
-        name : str
-            A key of ``ROIS`` (e.g. 'eu', 'pl').
-        pad : float
-            Fractional padding added to each side.
-
-        Returns
-        -------
-        Bbox
-
-        Raises
-        ------
-        KeyError
-            If ``name`` is not a known region.
+        ax : matplotlib axes, optional
+        width_by : str, optional
+            A column (e.g. 'UPLAND_SKM' or 'ORD_STRA') to scale line width by, on a
+            log scale between ``width_range``; lines of one width where the data has no such
+            column. Tapering is what makes a dense, connected network read naturally --
+            headwaters as hairlines, main stems bold -- rather than a sparse threshold that
+            leaves branches dangling.
+        width_range : tuple
+            ``(min, max)`` line widths in points for the smallest and largest rivers.
+        **kwargs
+            Override the hairline defaults (``color``, ``linewidth``, ...).
 
         Examples
         --------
-        >>> Bbox.from_name('eu').extent
-        (-10.0, 35.0, 35.0, 72.0)
+        >>> streams.plot(ax=ax)
+        >>> streams.plot(ax=ax, color='steelblue', linewidth=0.8, width_by=None)
 
         """
-        try:
-            bounds = ROIS[name]
-        except KeyError:
-            known = ', '.join(sorted(ROIS))
-            raise KeyError(f'unknown bbox {name!r}; known bboxes: {known}') from None
-        return cls(list(bounds), target_crs=4326, pad=pad)
+        if self.data is None:
+            raise ValueError('No data to plot.')
+        if self.data.empty:                     # a dry island, or a box no river reaches
+            _log.info('no streams to draw')
+            return ax
+        if width_by is not None and width_by in self.data and 'linewidth' not in {**self.plot_kwargs, **kwargs}:
+            v = np.log10(np.asarray(self.data[width_by], dtype=float).clip(1.0))
+            lo, hi = float(v.min()), float(v.max())
+            kwargs['linewidth'] = width_range[0] if hi <= lo else np.interp(v, (lo, hi), width_range)
+        return super().plot(ax, **kwargs)
 
-    def _build(self, geometry, target_crs, pad: float) -> None:
+    def smoothed(self, passes: int = 2) -> 'Streams':
         """
-        Derive, reproject and pad the box, storing it as a one-box GeoSeries.
+        A copy with every corner rounded by ``chaikin``: for lines traced on a coarse grid, such as HydroRIVERS' 15 arc seconds.
 
         Examples
         --------
-        >>> b = Bbox(); b._build([0, 0, 10, 10], target_crs=4326, pad=0.1)
+        >>> HydroRivers(path, bbox='k2').smoothed()
 
         """
-        if isinstance(geometry, (list, tuple, np.ndarray)) and len(geometry) == 4:
-            bounds = [float(x) for x in geometry]
-            crs = target_crs
-        else:
-            geoseries = geometry.geometry if isinstance(geometry, gpd.GeoDataFrame) else geometry
-            if target_crs is not None:
-                geoseries = geoseries.to_crs(target_crs)
-            crs = geoseries.crs
-            bounds = list(geoseries.total_bounds)  # [minx, miny, maxx, maxy]
+        def smooth(geometry):
+            if isinstance(geometry, LineString):
+                return LineString(self.chaikin(geometry.coords, passes))
+            if isinstance(geometry, MultiLineString):
+                return MultiLineString([self.chaikin(part.coords, passes) for part in geometry.geoms])
+            return geometry
+        out = copy.copy(self)
+        out.data = self.data.assign(geometry=[smooth(g) for g in self.data.geometry])
+        return out
 
-        w, h = bounds[2] - bounds[0], bounds[3] - bounds[1]
-        padded = [bounds[0] - w * pad, bounds[1] - h * pad, bounds[2] + w * pad, bounds[3] + h * pad]
-        self.bbox = gpd.GeoSeries([shapely_box(*padded)], crs=crs)
+
+class HydroRivers(Streams):
+    """
+    The HydroRIVERS network, read filtered to the major rivers of a view.
+
+    Only reaches with upstream catchment area >= ``min_upland`` (km2) within
+    ``bbox`` are read, via an attribute + spatial filter at read time, so the
+    ~1e6-feature file loads in a moment. Upstream area is chosen over discharge
+    because it grows monotonically downstream, so the kept network stays *connected*
+    to the sea -- a discharge threshold instead severs low-flow main stems in arid
+    regions and leaves tributaries dangling. The schema also carries ``DIS_AV_CMS``
+    (mean discharge), ``ORD_FLOW`` (1-10, lower = larger) and ``ORD_STRA``.
+
+    Parameters
+    ----------
+    path : str or Path
+        The HydroRIVERS ``.gdb`` (or any HydroRIVERS-schema file); for any box without a
+        local copy, ``HydroRivers.fetch(bbox)`` downloads it instead.
+    min_upland : float or None
+        Keep reaches with ``UPLAND_SKM >= min_upland``; None keeps all (slow).
+    bbox : str or Bbox or geometry, optional
+        Anything ``Bbox.from_any`` accepts (e.g. 'fr'); only rivers intersecting it
+        are read.
+
+    Examples
+    --------
+    >>> HydroRivers(path, min_upland=5000, bbox='fr').plot(ax=ax)
+
+    """
+
+    #: Each region's extent, (minx, miny, maxx, maxy), read from its shapefile header and
+    #: rounded outwards. A box is looked up in every region it overlaps.
+    REGIONS = {
+        'af': ( -18.0, -34.8,  54.5, 37.4),     # Africa
+        'ar': (-180.0,  51.2, -61.1, 83.3),     # North American Arctic
+        'as': (  57.6,   1.2, 150.5, 56.0),     # Asia
+        'au': (  95.1, -54.8, 180.0, 20.8),     # Australasia
+        'eu': ( -24.5,  12.6,  69.6, 81.8),     # Europe and the Middle East
+        'gr': ( -72.7,  59.8, -12.3, 83.6),     # Greenland
+        'na': (-138.0,   5.5, -52.6, 62.7),     # North and Central America
+        'sa': ( -91.7, -55.9, -34.7, 14.9),     # South America
+        'si': (  59.0,  45.6, 180.0, 81.2),     # Siberia
+    }
+    URL = 'https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_{region}_shp.zip'
+
+    def __init__(self, path, min_upland: float = 1000.0, bbox=None) -> None:
+        """
+        Store the read filters; the network loads lazily on first ``.data`` access.
+
+        Examples
+        --------
+        >>> rivers = HydroRivers(path, min_upland=20000, bbox='eu')
+
+        """
+        super().__init__(path=path)
+        self.min_upland = min_upland
+        self._bbox = bbox
 
     @property
-    def extent(self):
+    def data(self) -> gpd.GeoDataFrame:
         """
-        The box as ``(xmin, xmax, ymin, ymax)`` in lon/lat degrees, or None for the whole world.
-
-        Notes
-        -----
-        None -- the whole-world signal ``cartopy``'s ``set_global`` wants -- is
-        returned for a ``Bbox.world()``. Otherwise the box is reprojected to lon/lat
-        when it carries a CRS (a box with no CRS is assumed lon/lat already), and the
-        order matches ``set_extent`` (x first, then y), not GeoPandas' ``total_bounds``
-        (which interleaves them).
+        The filtered river lines, read once and cached.
 
         Examples
         --------
-        >>> Bbox([-10, 35, 35, 72], target_crs=4326).extent
-        (-10.0, 35.0, 35.0, 72.0)
-        >>> Bbox.world().extent is None
-        True
+        >>> HydroRivers(path, bbox='fr').data.crs
+        <Geographic 2D CRS: EPSG:4326>
 
         """
-        if self.is_world:
-            return None
-        if self.bbox is None:
-            raise ValueError('Bbox not built yet.')
-        gs = self.bbox
-        if gs.crs is not None:
-            gs = gs.to_crs('EPSG:4326')
-        minx, miny, maxx, maxy = gs.total_bounds
-        return (float(minx), float(maxx), float(miny), float(maxy))
+        if self._data is None:
+            where = None if self.min_upland is None else f'UPLAND_SKM >= {self.min_upland}'
+            self._data = gpd.read_file(self.path, where=where, bbox=Bbox.from_any(self._bbox).bounds)
+            _log.info(f'{len(self._data)} river reaches (upland >= {self.min_upland} km2)')
+        return self._data
 
-    def plot(self, ax=None, edgecolor='red', linestyle='-', facecolor='none', zoom_in: bool = False, zoom_pad: float = 0.05, **kwargs):
+    @data.setter
+    def data(self, value):
+        self._data = value
+
+    @classmethod
+    def fetch(cls, bbox, min_upland: float = None, smooth: bool = True) -> 'HydroRivers':
         """
-        Draw the box outline, optionally zooming the axes to it.
+        The rivers of any box, from HydroRIVERS downloaded for its continent on first use and cached.
+
+        HydroRIVERS v1.0 (Lehner & Grill 2013, Hydrological Processes 27(15), 2171-2186) comes
+        as one zip per continent, 20-110 MB, downloaded by the user's own call into the user's
+        cache; plotea ships none of it. A box is read straight from the zip, through its
+        spatial index, in about a second. Its ``UPLAND_SKM`` is the true upstream area, even for
+        a river entering the box from outside -- the Nile in its delta -- which streams
+        extracted from the box's own relief cannot know. Cite it in work that uses it.
 
         Parameters
         ----------
-        ax : matplotlib.axes.Axes, optional
-            Axes to draw on. Defaults to the current axes.
-        edgecolor : str
-            Outline colour.
-        linestyle : str
-            Outline style, e.g. '-', '--', '-.', ':'.
-        facecolor : str
-            Fill colour; 'none' leaves the box unfilled.
-        zoom_in : bool
-            Zoom the axes to the box.
-        zoom_pad : float
-            Fraction of width/height added around the box when zooming.
-        **kwargs
-            Passed to the underlying GeoSeries plot. On a plotea ``LonLatAxes`` the
-            box (lon/lat degrees) needs no ``transform``; it lands correctly as-is.
-
-        Returns
-        -------
-        matplotlib.axes.Axes
+        bbox : str or sequence or Bbox
+            Anything ``Bbox.from_any`` accepts.
+        min_upland : float, optional
+            Keep reaches with at least this upstream area, km2; None scales it with the box
+            (``min_upland_for``), so a country is not drawn as a hairball.
+        smooth : bool
+            Round the corners of the 15-arc-second grid the lines were traced on
+            (``smoothed``), which show as stairs on a box a few tens of kilometres across.
 
         Examples
         --------
-        >>> ax = Bbox([-10, 35, 35, 72], target_crs=4326).plot(zoom_in=True)
+        >>> HydroRivers.fetch('nile_delta').plot(ax=ax, width_by='UPLAND_SKM')
 
         """
-        if self.bbox is None:
-            raise ValueError('Bbox not built yet.')
-        if ax is None:
-            ax = plt.gca()
-        self.bbox.plot(ax=ax, edgecolor=edgecolor, linestyle=linestyle, facecolor=facecolor, **kwargs)
+        bounds     = Bbox.from_any(bbox).bounds
+        min_upland = cls.min_upland_for(bounds) if min_upland is None else min_upland
+        parts      = []
+        for region in cls.regions_for(bounds):
+            archive = download(cls.URL.format(region=region), PATH.cache / 'hydrorivers' / f'HydroRIVERS_v10_{region}_shp.zip')
+            inner   = f'/vsizip/{archive}/HydroRIVERS_v10_{region}_shp/HydroRIVERS_v10_{region}.shp'
+            parts.append(gpd.read_file(inner, bbox=bounds, where=f'UPLAND_SKM >= {min_upland}', columns=['UPLAND_SKM']))
+        if not parts:
+            _log.warning(f'{bounds} is in no HydroRIVERS region: no streams')
+        data   = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs=parts[0].crs) if parts else gpd.GeoDataFrame({'UPLAND_SKM': []}, geometry=[], crs='EPSG:4326')
+        rivers = cls(None, min_upland=min_upland, bbox=bounds)
+        rivers.data = data
+        _log.info(f'{len(data)} river reaches of at least {min_upland:g} km2' + (f', up to {data.UPLAND_SKM.max():,.0f} km2' if len(data) else ''))
+        return rivers.smoothed() if smooth and len(data) else rivers
 
-        if zoom_in:
-            minx, miny, maxx, maxy = self.bbox.total_bounds
-            w, h = maxx - minx, maxy - miny
-            ax.set_xlim(minx - w * zoom_pad, maxx + w * zoom_pad)
-            ax.set_ylim(miny - h * zoom_pad, maxy + h * zoom_pad)
-        return ax
+    @staticmethod
+    def min_upland_for(bbox, per_view: float = 5000.0, floor: float = 10.0) -> float:
+        """
+        The smallest upstream area worth drawing in a view: its area over ``per_view``, at least HydroRIVERS' 10 km2.
 
+        Examples
+        --------
+        >>> HydroRivers.min_upland_for('k2')
+        10.0
+        >>> round(HydroRivers.min_upland_for((14, 49, 24, 55)))
+        91
+
+        """
+        minx, miny, maxx, maxy = Bbox.from_any(bbox).bounds
+        area = (maxx - minx) * 111.32 * math.cos(math.radians((miny + maxy) / 2)) * (maxy - miny) * 110.57
+        return max(floor, area / per_view)
+
+    @classmethod
+    def regions_for(cls, bbox) -> list:
+        """
+        The HydroRIVERS regions whose extent overlaps the box.
+
+        Examples
+        --------
+        >>> HydroRivers.regions_for('nile_delta')
+        ['af', 'eu']
+
+        """
+        minx, miny, maxx, maxy = Bbox.from_any(bbox).bounds
+        return [name for name, (x0, y0, x1, y1) in cls.REGIONS.items() if minx < x1 and maxx > x0 and miny < y1 and maxy > y0]

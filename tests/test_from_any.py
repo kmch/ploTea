@@ -11,9 +11,9 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import Polygon
 
-from plotea.maps.styles import BASEMAP_STYLE_DEFAULT, BasemapStyle
-from plotea.maps.crs import Crs, equal_earth
-from plotea.maps.vector import Bbox
+from plotea.maps.basemap_styles import BASEMAP_STYLE_DEFAULT, BasemapStyle
+from plotea.maps.crs import Crs
+from plotea.maps.rois import Bbox
 
 
 def test_crs_from_any():
@@ -74,3 +74,18 @@ def test_style_from_any():
         BasemapStyle.from_any('nope')
     with pytest.raises(TypeError):
         BasemapStyle.from_any(42)
+
+
+def test_laea_for_centres_on_the_box_and_refuses_the_world():
+    """
+    ``Crs.laea_for`` puts the projection's centre on the box's centre; the whole world has none.
+
+    Examples
+    --------
+    >>> test_laea_for_centres_on_the_box_and_refuses_the_world()
+
+    """
+    crs = Crs.laea_for('k2')
+    assert crs.proj4_params['lon_0'] == pytest.approx(76.515) and crs.proj4_params['lat_0'] == pytest.approx(35.88)
+    with pytest.raises(ValueError):
+        Crs.laea_for(None)

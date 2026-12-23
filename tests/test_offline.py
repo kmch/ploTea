@@ -3,7 +3,7 @@ Pin the offline default: ``BaseMap().plot()`` at resolution '50m' must not trigg
 
 Notes
 -----
-This is a guard on ``resolution='50m'`` in ``plotea.maps.carto.draw_basemap``. The
+This is a guard on ``resolution='50m'`` in the ``plotea.maps.layers`` defaults. The
 50m layers are cached locally; the 110m ocean and coastline may not be, so
 cartopy's own default could download. We monkeypatch the Natural Earth
 downloader's ``acquire_resource`` to fail loudly, so any accidental switch to an
@@ -17,7 +17,7 @@ import pytest
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from plotea.maps.base import BaseMap
+from plotea.maps.basemap import BaseMap
 
 
 @pytest.fixture(autouse=True)

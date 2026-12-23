@@ -9,8 +9,9 @@ import pytest
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-from plotea.maps.base import BaseMap
-from plotea.maps.raster import RasterPlotter
+from plotea.maps.basemap import BaseMap
+from plotea.maps.carto import MapAxes
+from plotea.maps.raster_layers import Relief
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +53,7 @@ def test_hillshaded_intensity_and_mask():
 
     """
     dem = _dem()
-    shade = RasterPlotter.hillshaded(dem, vert_exag=2.0, dx=90.0, dy=90.0)
+    shade = Relief.hillshaded(dem, vert_exag=2.0, dx=90.0, dy=90.0)
     assert shade.shape == dem.shape
     assert 0.0 <= float(shade.min()) and float(shade.max()) <= 1.0
     assert np.array_equal(np.ma.getmaskarray(shade), np.ma.getmaskarray(dem))
@@ -68,9 +69,9 @@ def test_imshow_on_lonlat_axes():
 
     """
     _, ax = BaseMap(bbox='fr', crs='laea_eu').plot()
-    shade = RasterPlotter.hillshaded(_dem(), dx=90.0, dy=90.0)
+    shade = Relief.hillshaded(_dem(), dx=90.0, dy=90.0)
     # no transform= passed: LonLatAxes assumes the extent is lon/lat and it still draws
-    im = RasterPlotter.imshow(shade, extent=(-4.762, 9.556, 41.384, 51.097), ax=ax, cmap='gray', vmin=0, vmax=1)
+    im = MapAxes.imshow_on(ax, shade, extent=(-4.762, 9.556, 41.384, 51.097), cmap='gray', vmin=0, vmax=1)
     assert im in ax.images
     ax.figure.canvas.draw()          # would raise if the transform were unresolved
 
@@ -136,7 +137,7 @@ def test_shaded_colour_returns_rgba_with_nodata_transparent():
     dem  = np.ma.masked_array(np.tile(np.arange(10.0), (10, 1)),
                               mask=np.zeros((10, 10), dtype=bool))
     dem.mask[0, :] = True
-    rgb = RasterPlotter.shaded_colour(dem, 'viridis', vert_exag=2, dx=10, dy=10)
+    rgb = Relief.shaded_colour(dem, 'viridis', vert_exag=2, dx=10, dy=10)
     assert rgb.shape == (10, 10, 4)
     assert np.all(rgb[0, :, 3] == 0.0)
     assert np.all(rgb[1:, :, 3] > 0.0)
@@ -150,10 +151,10 @@ def test_shaded_colour_refuses_a_discrete_cmap():
     >>> pytest tests/test_raster.py -k refuses_a_discrete
 
     """
-    from plotea.maps.cmaps import esa_worldcover
+    from plotea.generic.cmap import DiscreteCmap
 
     with pytest.raises(TypeError, match='continuous colormap'):
-        RasterPlotter.shaded_colour(np.ones((4, 4)), esa_worldcover())
+        Relief.shaded_colour(np.ones((4, 4)), DiscreteCmap.esa_worldcover())
 
 def test_blend_mode_keeps_the_grey_hillshade_path_intact(tmp_path):
     """

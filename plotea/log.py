@@ -25,9 +25,11 @@ makes ``Foo.foo`` print as ``Foo.foo`` rather than ``foo`` happens in a Filter
 on the handler, so no class has to hold a logger of its own.
 
 """
+import functools
 import logging
-import sys
 from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING
+import sys
+import time
 
 _FORMAT = '%(levelname)s:%(name)s:%(where)s: %(message)s'
 _ROOT_NAME = 'plotea'
@@ -70,6 +72,8 @@ class _QualNameFilter(logging.Filter):
         True
 
         """
+        if hasattr(record, 'where'):                   # set explicitly, as ``timed`` does
+            return True
         where = record.funcName
         frame = sys._getframe(0)
         while frame is not None:
@@ -142,7 +146,7 @@ def get_logger(name: str) -> logging.Logger:
     Parameters
     ----------
     name : str
-        Always ``__name__``. Gives 'plotea.maps.base' and friends, so log lines
+        Always ``__name__``. Gives 'plotea.maps.basemap' and friends, so log lines
         say which module spoke and ``init_logging`` can configure them as a group.
 
     Returns
@@ -190,7 +194,7 @@ def init_logging(level: int = INFO) -> logging.Logger:
     >>> import plotea
     >>> plotea.init_logging(plotea.DEBUG)   # already on at INFO; this raises verbosity
     >>> fig, ax = plotea.BaseMap().plot()
-    INFO:plotea.maps.base:BaseMap.plot: whole world, EqualEarth, resolution 50m
+    INFO:plotea.maps.basemap:BaseMap.plot: BaseMap(extent=None, crs=EqualEarth, ...)
 
     """
     log = logging.getLogger(_ROOT_NAME)
@@ -203,3 +207,29 @@ def init_logging(level: int = INFO) -> logging.Logger:
     log.setLevel(level)
     log.propagate = False
     return log
+
+
+def timed(fn):
+    """
+    Decorator reporting a function's wall-clock time at INFO, even if it raises.
+
+    Put it on a script's ``main`` so a run that dies partway still says how long it ran. The
+    line is prefixed with the script's filename, or with the function's name when there is no
+    script -- not with ``wrapper``, which is what the frame would otherwise report.
+
+    Examples
+    --------
+    >>> @timed
+    ... def main():
+    ...     ...
+
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        label = sys.argv[0].split('/')[-1] if sys.argv and sys.argv[0] else fn.__name__
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            get_logger('plotea').info(f'finished in {time.perf_counter() - start:.1f} s', extra={'where': label})
+    return wrapper

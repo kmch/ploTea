@@ -6,14 +6,15 @@ import cartopy.crs as ccrs
 import geopandas as gpd
 import matplotlib
 import pytest
+from matplotlib.patches import Rectangle
 from shapely.geometry import Polygon
 
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 import plotea
-from plotea.maps.base import BaseMap
-from plotea.maps.vector import Bbox
+from plotea.maps.basemap import BaseMap
+from plotea.maps.rois import Bbox
 
 
 @pytest.fixture(autouse=True)
@@ -95,8 +96,9 @@ def test_bbox_by_name():
     assert isinstance(bm.bbox, Bbox)
     assert bm.bbox.extent == (-10.0, 30.0, 35.0, 72.0)
     fig, ax = bm.plot()
-    # Default projection is Equal Earth; the view is a small window, not the globe.
-    assert isinstance(ax.projection, ccrs.EqualEarth)
+    # A regional view defaults to LAEA centred on it; the view is a window, not the globe.
+    assert isinstance(ax.projection, ccrs.LambertAzimuthalEqualArea)
+    assert ax.projection.proj4_params['lon_0'] == 10.0 and ax.projection.proj4_params['lat_0'] == 53.5
     x0, x1 = ax.get_xlim()
     assert abs(x1 - x0) < 1.5e7
 
@@ -153,8 +155,8 @@ def test_crs_override():
     >>> test_crs_override()
 
     """
-    from plotea.maps.crs import laea_eu
-    fig, ax = BaseMap(bbox='eu', crs=laea_eu()).plot()
+    from plotea.maps.crs import Crs
+    fig, ax = BaseMap(bbox='eu', crs=Crs.laea_eu()).plot()
     assert isinstance(ax.projection, ccrs.LambertAzimuthalEqualArea)
 
 
@@ -180,8 +182,8 @@ def test_map_axes_resists_squash():
     >>> test_map_axes_resists_squash()
 
     """
-    from plotea.maps.crs import laea_eu
-    fig, ax = BaseMap(bbox='eu', crs=laea_eu()).plot()
+    from plotea.maps.crs import Crs
+    fig, ax = BaseMap(bbox='eu', crs=Crs.laea_eu()).plot()
     assert ax.get_aspect() == 1.0
     poly = Polygon([(-10, 35), (35, 35), (35, 72), (-10, 72)])
     gdf = gpd.GeoDataFrame(geometry=[poly], crs='EPSG:4326')
@@ -247,3 +249,73 @@ def test_public_api():
     assert plotea.Bbox is Bbox
     assert callable(plotea.init_logging)
     assert callable(plotea.get_logger)
+
+
+def _lines():
+    """
+    Two short lines in lon/lat, inside France.
+
+    Examples
+    --------
+    >>> _lines().crs.to_epsg()
+    4326
+
+    """
+    from shapely.geometry import LineString
+    return gpd.GeoDataFrame({'UPLAND_SKM': [10.0, 5000.0]}, geometry=[LineString([(1, 46), (3, 47)]), LineString([(2, 45), (4, 45.5)])], crs='EPSG:4326')
+
+
+def test_a_layer_plotted_after_the_map_lands_on_it_with_its_own_defaults():
+    """
+    ``fig, ax = BaseMap(...).plot(); Streams(...).plot(ax=ax)`` draws the rivers in metres on the map, at the streams' zorder.
+
+    Examples
+    --------
+    >>> test_a_layer_plotted_after_the_map_lands_on_it_with_its_own_defaults()
+
+    """
+    from plotea.maps.basemap_styles import ZORDER
+    from plotea.maps.vector import Streams
+    fig, ax = BaseMap('fr').plot()
+    before  = len(ax.collections)
+    Streams(data=_lines()).plot(ax=ax)
+    added   = ax.collections[before:]
+    assert len(added) == 1 and added[0].get_zorder() == ZORDER['streams']
+    x0, x1  = ax.get_xlim()
+    assert all(x0 <= x <= x1 for x in added[0].get_paths()[0].vertices[:, 0])   # projected, not degrees
+
+
+def test_layers_passed_to_the_map_draw_after_its_own_with_their_settings():
+    """
+    ``BaseMap(..., layers=[...])`` draws the extra layers last; a layer's keywords beat the defaults.
+
+    Examples
+    --------
+    >>> test_layers_passed_to_the_map_draw_after_its_own_with_their_settings()
+
+    """
+    from plotea.generic.scalebar import ScaleBar
+    from plotea.maps.vector import Streams
+    rivers  = Streams(data=_lines(), color='red')
+    basemap = BaseMap('fr', layers=[rivers, ScaleBar(length_km=100, segments=2)])
+    assert 'Streams' in repr(basemap)
+    fig, ax = basemap.plot()
+    assert ax.collections[-1].get_edgecolor()[0].tolist() == [1.0, 0.0, 0.0, 1.0]
+    assert sum(isinstance(patch, Rectangle) for patch in ax.patches) == 2
+
+
+def test_with_defaults_fills_only_what_the_layer_left_unset():
+    """
+    ``Vector.with_defaults`` gives the map's colour to a layer without one and leaves a set colour alone.
+
+    Examples
+    --------
+    >>> test_with_defaults_fills_only_what_the_layer_left_unset()
+
+    """
+    from plotea.maps.vector import Streams
+    plain = Streams(data=_lines())
+    red   = Streams(data=_lines(), color='red')
+    assert plain.with_defaults(color='blue').plot_kwargs == {'color': 'blue'}
+    assert red.with_defaults(color='blue').plot_kwargs == {'color': 'red'}
+    assert plain.plot_kwargs == {}                                    # a copy, the original untouched
