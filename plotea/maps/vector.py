@@ -676,7 +676,7 @@ class HydroRivers(Streams):
 
         HydroRIVERS v1.0 (Lehner & Grill 2013, Hydrological Processes 27(15), 2171-2186) comes
         as one zip per continent, 20-110 MB, downloaded by the user's own call into the user's
-        cache; plotea ships none of it. A box is read straight from the zip, through its
+        cache; plotea includes none of it. A box is read straight from the zip, through its
         spatial index, in about a second. Its ``UPLAND_SKM`` is the true upstream area, even for
         a river entering the box from outside -- the Nile in its delta -- which streams
         extracted from the box's own relief cannot know. Cite it in work that uses it.

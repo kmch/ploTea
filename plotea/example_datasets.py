@@ -1,5 +1,5 @@
 """
-Example data shipped inside the package: relief, water and lakes for seven regions of the world.
+Example data included in the package: relief, water and lakes for seven regions of the world.
 
 ``Example(name)`` is one region: its files, and the map they make. The regions, in
 ``Example.NAMES``, are the Ganges-Brahmaputra delta, the Grand Canyon, K2, the Mississippi
@@ -9,7 +9,7 @@ water-body mask (0 land, 1 ocean, 2 lake, 3 river) and the HydroLAKES polygons t
 files cover the view plus the 3% margin ``BaseMap`` fetches, so a projected map has no empty
 corners.
 
-The rivers are not shipped -- HydroRIVERS may not be redistributed -- so
+The rivers are not included -- HydroRIVERS may not be redistributed -- so
 ``Example(name).basemap()`` downloads them on first use; ``streams=False`` keeps it offline.
 Sources and licences are in ``plotea/data/SOURCES.md``; ``Example.write_files`` (through
 ``scripts/write_example_data.py``) rebuilds them.
@@ -37,7 +37,7 @@ PATH_DATA = Path(__file__).resolve().parent / 'data'
 @dataclass(frozen=True)
 class Example:
     """
-    One shipped example region: its relief, water mask and lakes, and the basemap they make.
+    One example region included in the package: its relief, water mask and lakes, and the basemap they make.
 
     Parameters
     ----------
@@ -92,7 +92,7 @@ class Example:
         """
         The elevation, metres, water as nodata.
 
-        A region more than 2000 px across at 3 arc seconds is shipped coarser, and a warning
+        A region more than 2000 px across at 3 arc seconds is included coarser, and a warning
         says by how much.
 
         Examples
@@ -101,7 +101,7 @@ class Example:
 
         """
         box = BaseMap.fetch_box_for(self.name)
-        Grid.for_box(box, Copernicus(box).native, 2000).warn_if_coarse(f'{self!r} relief', Copernicus.RESAMPLING, f"The shipped file keeps at most 2000 px; BaseMap({self.name!r}, relief=Copernicus({self.name!r}, max_px=N).fetch().relief_path) draws every pixel")
+        Grid.for_box(box, Copernicus(box).native, 2000).warn_if_coarse(f'{self!r} relief', Copernicus.RESAMPLING, f"The included file keeps at most 2000 px; BaseMap({self.name!r}, relief=Copernicus({self.name!r}, max_px=N).fetch().relief_path) draws every pixel")
         return Raster(self.relief_path, label='Elevation', unit='m')
 
     @property
@@ -143,7 +143,7 @@ class Example:
         The region as one map: relief, rivers, lakes, borders, graticule and a scale bar.
 
         The rivers come from HydroRIVERS, downloaded for the region's continent on first use
-        and cut where they cross the shipped water mask; ``streams=False`` leaves them out
+        and cut where they cross the included water mask; ``streams=False`` leaves them out
         and needs no network.
 
         Parameters

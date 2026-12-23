@@ -8,7 +8,7 @@ The core contract is one line per map::
     import plotea
     fig, ax = plotea.BaseMap().plot()                                  # the world, Equal Earth
     fig, ax = plotea.BaseMap('k2', relief=True).plot()                 # any box: relief, water, rivers, borders, scale bar
-    fig, ax = plotea.Example('mount_fuji').basemap().plot()            # the same from shipped files
+    fig, ax = plotea.Example('mount_fuji').basemap().plot()            # the same from the example data
 
 Logging is switched on automatically at import (INFO), so log lines show in a
 notebook with no extra call; use ``plotea.init_logging(plotea.WARNING)`` to quiet

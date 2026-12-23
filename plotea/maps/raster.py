@@ -163,7 +163,7 @@ class Raster:
 
         Reading the statistics opens the band, so this is slower than the other properties.
         They are **exact**, not read off the overviews: an approximate maximum is wrong by
-        whatever the overview averaged away -- 1766 against a true 1819 on the shipped DEM --
+        whatever the overview averaged away -- 1766 against a true 1819 on the example DEM --
         and a value range you cannot trust is worse than none when the point is to check the
         file is what you were told. For many rasters, or a continental mosaic where an exact
         pass is expensive, :meth:`RasterAnalyzer.describe` takes ``approx=True``.

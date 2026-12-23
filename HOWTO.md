@@ -87,9 +87,9 @@ from plotea import BaseMap, Colorbar, ScaleBar
 
 path_pixels = 'stream_pixels.parquet'
 path_sites  = 'sites.parquet'
-bbox        = [1.5, 43.4, 1.8, 43.6]                                  # minx, miny, maxx, maxy in degrees
+bbox        = [1.5, 43.4, 1.8, 43.6]                     # minx, miny, maxx, maxy in degrees
 
-kept = []                                                              # read the pixels in batches, keeping those in the box
+kept = []                                                # read the pixels in batches, keeping those in the box
 for batch in pq.ParquetFile(path_pixels).iter_batches(batch_size=1_000_000, columns=['geometry', 'prediction']):
     xy    = shapely.get_coordinates(shapely.from_wkb(batch['geometry'].to_numpy(zero_copy_only=False)))
     batch = pd.DataFrame({'lon': xy[:, 0], 'lat': xy[:, 1], 'prediction': batch['prediction'].to_numpy()})
@@ -99,7 +99,7 @@ sites  = pd.read_parquet(path_sites)
 sites  = sites[sites.longitude.between(bbox[0], bbox[2]) & sites.latitude.between(bbox[1], bbox[3])]
 
 values  = np.concatenate([pixels.prediction, sites.observed])
-norm    = Normalize(*np.nanpercentile(values, [2, 98]))                 # one scale for both layers
+norm    = Normalize(*np.nanpercentile(values, [2, 98]))  # one scale for both layers
 fig, ax = BaseMap(bbox=bbox).plot()
 image   = ax.scatter(pixels.lon, pixels.lat, c=pixels.prediction, cmap='viridis', norm=norm, s=3, linewidths=0, zorder=3, rasterized=True)
 ax.scatter(sites.longitude, sites.latitude, c=sites.observed, cmap='viridis', norm=norm, s=36, edgecolors='black', linewidths=0.6, zorder=4)
@@ -154,9 +154,9 @@ banner sets it beside the wordmark ploTea. Both are drawn from geometry by two s
 change is made in their constants (view elevation, tea level, colours, font) and redrawn:
 
 ```bash
-./scripts/plot_logo.py docs/_static                              # plotea_logo.{svg,pdf,png} and a 64 px PNG
-./scripts/plot_banner.py docs/_static                            # plotea_banner.{svg,pdf,png}, the README heading
-./scripts/plot_banner.py docs/_static --font 'URW Gothic' --weight normal   # another weight, or a font file's path
+./scripts/plot_logo.py docs/_static                                        # plotea_logo.{svg,pdf,png} and a 64 px PNG
+./scripts/plot_banner.py docs/_static                                      # plotea_banner.{svg,pdf,png}, the README heading
+./scripts/plot_banner.py docs/_static --font 'URW Gothic' --weight normal  # another weight, or a font file's path
 ```
 
 The banner draws its wordmark as glyph outlines, so it shows in the chosen font on any

@@ -10,6 +10,6 @@ Seven regions, each a key of `plotea.ROIS` and an `Example` in `plotea.example_d
 
 Copernicus notice: "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved". The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90.
 
-Rivers are not shipped: HydroRIVERS may not be redistributed, so `Example(name).basemap()` downloads them on first use.
+Rivers are not included: HydroRIVERS may not be redistributed, so `Example(name).basemap()` downloads them on first use.
 
 Rebuilt by `scripts/write_example_data.py`.

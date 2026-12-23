@@ -1,5 +1,5 @@
 """
-Tests for the shipped example regions: their files, and the one-line map they make.
+Tests for the example regions included in the package: their files, and the one-line map they make.
 
 """
 import cartopy.crs as ccrs
@@ -33,13 +33,13 @@ def _close_figures():
 
 
 @pytest.mark.parametrize('name', Example.NAMES)
-def test_every_example_ships_int16_relief_and_its_water_mask_on_one_grid_covering_the_view(name):
+def test_every_example_has_int16_relief_and_its_water_mask_on_one_grid_covering_the_view(name):
     """
     Each region has Int16 elevation and a uint8 water mask on the same grid, at most 2000 px across, reaching past its view, and lakes in lon/lat.
 
     Examples
     --------
-    >>> test_every_example_ships_int16_relief_and_its_water_mask_on_one_grid_covering_the_view('k2')
+    >>> test_every_example_has_int16_relief_and_its_water_mask_on_one_grid_covering_the_view('k2')
 
     """
     example = Example(name)
@@ -86,13 +86,13 @@ def test_one_line_example_map_draws_relief_lakes_and_a_scale_bar_in_laea_centred
     assert sum(isinstance(patch, Rectangle) and patch.get_zorder() == 6 for patch in ax.patches) == 4
 
 
-def test_the_shipped_relief_is_whole_metres_with_the_sea_as_nodata():
+def test_the_example_relief_is_whole_metres_with_the_sea_as_nodata():
     """
     The delta's sea is nodata, its land whole metres.
 
     Examples
     --------
-    >>> test_the_shipped_relief_is_whole_metres_with_the_sea_as_nodata()
+    >>> test_the_example_relief_is_whole_metres_with_the_sea_as_nodata()
 
     """
     with rasterio.open(Example('nile_delta').relief_path) as src:

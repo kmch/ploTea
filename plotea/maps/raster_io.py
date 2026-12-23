@@ -42,9 +42,9 @@ class PloteaAccessor:
 
     It exists because the alternatives are both wrong. Computing the extent from the
     coordinates gives cell *centres*, which are half a pixel inside the edges ``imshow``
-    wants -- on the shipped DEM, 8.100417 against a true 8.1 -- and that error is silent.
+    wants -- on the example DEM, 8.100417 against a true 8.1 -- and that error is silent.
     Returning the extent beside the array as a second value gives the caller two look-alike
-    four-float tuples in opposite orders, which is a bug this package has already shipped.
+    four-float tuples in opposite orders, which is a bug this package has already had.
 
     Examples
     --------
@@ -676,7 +676,7 @@ class RasterFile:
         The same fields :meth:`RasterAnalyzer.describe` tabulates for many rasters, for one
         raster and down the page. The statistics are exact, not read off the overviews: an
         approximate maximum is wrong by whatever the overview averaged away -- 1766 against a
-        true 1819 on the shipped DEM.
+        true 1819 on the example DEM.
 
         Parameters
         ----------

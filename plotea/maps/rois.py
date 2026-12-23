@@ -58,7 +58,7 @@ ROIS = {
     'beskid_maly'    : (18.700, 49.300, 19.750, 50.100),   # Beskid Maly, the Sola from the Slovak border to the Vistula
     'sardinia'       : ( 8.100, 38.850,  9.850, 41.300),   # the whole island
 
-    # The example regions: shipped with their relief, water and lakes (plotea.example_datasets)
+    # The example regions: included with their relief, water and lakes (plotea.example_datasets)
     'ganges_brahmaputra_delta' : (  88.000,  21.500,  91.500,  24.500),   # Kolkata to the Meghna mouth, Dhaka and the Sundarbans
     'grand_canyon'             : (-112.700,  35.950, -111.550,  36.600),   # Marble Canyon to the Grand Canyon village
     'k2'                       : (  76.420,  35.810,  76.610,  35.950),   # K2 and its glaciers, the Pakistan-China border over the summit

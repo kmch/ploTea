@@ -142,7 +142,7 @@ class ContinuousCmap:
         Land elevation stored in **centimetres**, drawn in metres.
 
         A separate builder rather than an argument, because the unit is the whole point: the same
-        island ships twice, once as a float32 DEM in metres reaching 1819 and once as an int32
+        island comes twice, once as a float32 DEM in metres reaching 1819 and once as an int32
         covariate in centimetres reaching 181703, and nothing on either band declares a scale. So
         the hundred lives here, and both come out as metres on the same bar.
 
